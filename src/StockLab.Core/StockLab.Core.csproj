@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>StockLab.Core</RootNamespace>
+    <AssemblyName>StockLab.Core</AssemblyName>
+    <Description>偏离率回测内核：行情模型、均线指标、撮合与绩效计算。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="StockLab.Tests" />
+  </ItemGroup>
+
+</Project>

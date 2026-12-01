@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>StockLab.SelfTest</RootNamespace>
+    <AssemblyName>StockLab.SelfTest</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\tests\StockLab.Tests\StockLab.Tests.csproj" />
+  </ItemGroup>
+
+</Project>

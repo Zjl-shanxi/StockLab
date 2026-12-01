@@ -1,0 +1,1546 @@
+// ********************************************
+//  ClassName：       MainViewModel.cs
+//  CreateTime：      2026-11-30  17:46
+//  CreateAuthor：    DeepSeek
+//  UpdateTime：      2026-11-30  18:05
+//  UpdateAuthor：    DeepSeek
+// ********************************************
+
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using StockLab.Core.Data;
+using StockLab.Core.Models;
+using StockLab.Core.Services;
+using StockLab.Core.Storage;
+using StockLab.UI.Common;
+using StockLab.UI.Controls;
+
+namespace StockLab.UI.ViewModels;
+
+/// <summary>主界面的两个页面。</summary>
+public enum AppPage
+{
+    /// <summary>持仓总览（默认）。</summary>
+    Portfolio = 0,
+
+    /// <summary>回测分析。</summary>
+    Backtest = 1,
+}
+
+/// <summary>
+/// 主界面视图模型：维护回测参数、执行回测，并把结果整理成 KPI、指标表、成交明细与三张图表。
+/// </summary>
+public class MainViewModel : ViewModelBase
+{
+    private readonly MarketDataService _market = new();
+
+    private readonly BacktestService _service;
+
+    /// <summary>多标的对比时保留每只标的的完整结果，供点击行查看明细。</summary>
+    private readonly Dictionary<string, BacktestOutcome> _detailCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private SettingsStore? _settingsStore;
+
+    private IStorageProvider? _storageProvider;
+
+    private BarSeries? _customBars;
+
+    private string _symbolText = "510500";
+
+    private string _symbolHint = "支持 600519 / sh600519 / 510500，自动识别沪、深、北交易所";
+
+    private string _startDateText = DateTime.Today.AddYears(-1).ToString("yyyy-MM-dd");
+
+    private string _endDateText = DateTime.Today.ToString("yyyy-MM-dd");
+
+    private decimal? _maPeriodValue = 20m;
+
+    private decimal? _buyDeviationValue = -4m;
+
+    private decimal? _sellDeviationValue = 5m;
+
+    private decimal? _initialCapitalValue = 100000m;
+
+    private decimal? _commissionPercentValue = 0.05m;
+
+    private decimal? _stampDutyPercentValue = 0m;
+
+    private IndexOption _selectedIndex = IndexCatalog.All[0];
+
+    private PositionOption _selectedPosition;
+
+    private SourceOption _selectedSource;
+
+    private bool _isBusy;
+
+    private string _runButtonText = "开始回测";
+
+    private string _statusText = "就绪 · 配置参数后开始回测";
+
+    private IBrush _statusBrush = Palette.Secondary;
+
+    private string _sourceBadge = "未加载";
+
+    private IBrush _sourceBadgeBrush = Palette.Muted;
+
+    private string _noticeText = string.Empty;
+
+    private bool _hasNotice;
+
+    private string _resultTitle = "尚未运行回测";
+
+    private string _resultCode = string.Empty;
+
+    private string _resultSubtitle = "在左侧设置标的、区间与偏离率阈值，然后点击「开始回测」";
+
+    private string _lastUpdatedText = string.Empty;
+
+    private bool _hasTrades;
+
+    private string _tradeCountText = "共 0 笔";
+
+    private bool _isSidebarOpen;
+
+    private ChartModel _deviationChart = new() { EmptyText = "运行回测后显示偏离率走势" };
+
+    private ChartModel _priceChart = new() { EmptyText = "运行回测后显示 K 线与均线" };
+
+    private ChartModel _equityChart = new() { EmptyText = "运行回测后显示策略与基准净值" };
+
+    private ObservableCollection<LegendItem> _priceLegend = new();
+
+    private string _newSymbolText = string.Empty;
+
+    private bool _hasWatchlist;
+
+    private string _watchlistCountText = "0 只";
+
+    private string _compareButtonText = "回测选中标的";
+
+    private bool _hasCompare;
+
+    private bool _isCompareRunning;
+
+    private double _compareProgress;
+
+    private string _compareProgressText = string.Empty;
+
+    private string _compareSummaryText = string.Empty;
+
+    private string _settingsHint = string.Empty;
+
+    /// <summary>全局单例，与参考项目保持一致的静态入口。</summary>
+    public static MainViewModel Instance { get; } = new();
+
+    public MainViewModel()
+    {
+        _service = new BacktestService(_market);
+
+        Indexes = new ObservableCollection<IndexOption>(IndexCatalog.All);
+        _selectedIndex = Indexes.FirstOrDefault(x => x.Code == IndexCatalog.DefaultCode) ?? Indexes[0];
+
+        PositionOptions = new ObservableCollection<PositionOption>
+        {
+            new("满仓", 1d),
+            new("半仓", 0.5d),
+        };
+        _selectedPosition = PositionOptions[0];
+
+        SourceOptions = BuildSourceOptions();
+        _selectedSource = SourceOptions[0];
+
+        RunCommand = new AsyncRelayCommand(_ => RunAsync(), _ => !IsBusy && !IsCompareRunning);
+        ResetCommand = new RelayCommand(_ => ResetParameters());
+        ImportCsvCommand = new AsyncRelayCommand(_ => ImportCsvAsync());
+        ToggleSidebarCommand = new RelayCommand(_ => IsSidebarOpen = !IsSidebarOpen);
+
+        ShowPortfolioCommand = new RelayCommand(_ => SetPage(AppPage.Portfolio));
+        ShowBacktestCommand = new RelayCommand(_ => SetPage(AppPage.Backtest));
+        ToggleThemeCommand = new RelayCommand(_ => ToggleTheme());
+
+        Portfolio = new PortfolioViewModel(() => SelectedSource, RequestSave, () => SettingsDirectory, _market);
+        Portfolio.HoldingsChanged += (_, _) => SyncWatchlistFromHoldings(dropLegacyDefaults: false);
+
+        AddSymbolCommand = new RelayCommand(_ => AddSymbol());
+        RemoveSymbolCommand = new RelayCommand(parameter => RemoveSymbol(parameter as WatchlistItem));
+        RunCompareCommand = new AsyncRelayCommand(_ => RunCompareAsync(), _ => !IsCompareRunning && !IsBusy);
+        ClearCompareCommand = new RelayCommand(_ => ClearCompare());
+
+        Watchlist = new ObservableCollection<WatchlistItem>();
+        CompareRows = new ObservableCollection<CompareRow>();
+
+        Stats = new ObservableCollection<StatItem>();
+        MetricGroups = new ObservableCollection<MetricGroup>();
+        Trades = new ObservableCollection<TradeRow>();
+        DeviationLegend = new ObservableCollection<LegendItem>
+        {
+            new() { Name = "偏离率", Brush = Palette.Accent },
+            new() { Name = "买入阈值", Brush = Palette.Down },
+            new() { Name = "卖出阈值", Brush = Palette.Up },
+        };
+        EquityLegend = new ObservableCollection<LegendItem>
+        {
+            new() { Name = "策略净值", Brush = Palette.Accent },
+            new() { Name = "基准指数", Brush = Palette.Violet },
+            new() { Name = "个股持有", Brush = Palette.Muted },
+        };
+        _priceLegend = new ObservableCollection<LegendItem>
+        {
+            new() { Name = "收盘价", Brush = Palette.Text },
+            new() { Name = "均线 MA20", Brush = Palette.Warn },
+            new() { Name = "买入点", Brush = Palette.Up },
+            new() { Name = "卖出点", Brush = Palette.Down },
+        };
+
+        ResetResultPlaceholders();
+    }
+
+    // ==================== 命令 ====================
+
+    /// <summary>执行回测。</summary>
+    public AsyncRelayCommand RunCommand { get; }
+
+    /// <summary>恢复默认参数。</summary>
+    public RelayCommand ResetCommand { get; }
+
+    /// <summary>导入本地 CSV 行情。</summary>
+    public AsyncRelayCommand ImportCsvCommand { get; }
+
+    /// <summary>窄屏下切换参数抽屉。</summary>
+    public RelayCommand ToggleSidebarCommand { get; }
+
+    /// <summary>把输入框中的代码加入自选股。</summary>
+    public RelayCommand AddSymbolCommand { get; }
+
+    /// <summary>从自选股移除一只标的。</summary>
+    public RelayCommand RemoveSymbolCommand { get; }
+
+    /// <summary>对勾选的自选股批量回测并生成对比表。</summary>
+    public AsyncRelayCommand RunCompareCommand { get; }
+
+    /// <summary>清空对比结果。</summary>
+    public RelayCommand ClearCompareCommand { get; }
+
+    /// <summary>切换到「持仓总览」页。</summary>
+    public RelayCommand ShowPortfolioCommand { get; }
+
+    /// <summary>切换到「回测分析」页。</summary>
+    public RelayCommand ShowBacktestCommand { get; }
+
+    /// <summary>切换白天 / 黑夜主题。</summary>
+    public RelayCommand ToggleThemeCommand { get; }
+
+    /// <summary>顶栏显示的构建标识（确认是否跑的是最新编译）。</summary>
+    public string BuildStampText => "HOLDINGS · QUANT · BACKTEST · " + BuildInfo.Text;
+
+    /// <summary>主题按钮文案。</summary>
+    public string ThemeButtonText => ThemeManager.IsDark ? "☀ 白天" : "🌙 黑夜";
+
+    private void ToggleTheme()
+    {
+        var next = ThemeManager.Toggle();
+        OnPropertyChanged(nameof(ThemeButtonText));
+        SaveSettings();
+        StatusText = next == ThemeManager.Light ? "已切换到白天主题" : "已切换到黑夜主题";
+        StatusBrush = Palette.Secondary;
+    }
+
+    /// <summary>持仓看板视图模型。</summary>
+    public PortfolioViewModel Portfolio { get; }
+
+    /// <summary>当前页：持仓总览 / 回测分析。</summary>
+    public bool IsPortfolioPage => _activePage == AppPage.Portfolio;
+
+    public bool IsBacktestPage => _activePage == AppPage.Backtest;
+
+    /// <summary>回测页是否已有结果。</summary>
+    public bool HasResult => !string.IsNullOrEmpty(ResultCode);
+
+    private AppPage _activePage = AppPage.Portfolio;
+
+    private void SetPage(AppPage page)
+    {
+        if (_activePage == page)
+        {
+            return;
+        }
+
+        _activePage = page;
+        OnPropertyChanged(nameof(IsPortfolioPage), nameof(IsBacktestPage));
+
+        if (page == AppPage.Backtest && !HasResult)
+        {
+            _ = RunAsync();
+        }
+    }
+
+    /// <summary>供持仓看板调用：把当前全部配置落盘。</summary>
+    public void RequestSave() => SaveSettings();
+
+    // ==================== 参数 ====================
+
+    /// <summary>标的代码输入框。</summary>
+    public string SymbolText
+    {
+        get => _symbolText;
+        set => SetProperty(ref _symbolText, value);
+    }
+
+    /// <summary>输入提示。</summary>
+    public string SymbolHint
+    {
+        get => _symbolHint;
+        set => SetProperty(ref _symbolHint, value);
+    }
+
+    /// <summary>起始日期文本（yyyy-MM-dd）。</summary>
+    public string StartDateText
+    {
+        get => _startDateText;
+        set => SetProperty(ref _startDateText, value);
+    }
+
+    /// <summary>截止日期文本（yyyy-MM-dd）。</summary>
+    public string EndDateText
+    {
+        get => _endDateText;
+        set => SetProperty(ref _endDateText, value);
+    }
+
+    public decimal? MaPeriodValue
+    {
+        get => _maPeriodValue;
+        set => SetProperty(ref _maPeriodValue, value);
+    }
+
+    public decimal? BuyDeviationValue
+    {
+        get => _buyDeviationValue;
+        set => SetProperty(ref _buyDeviationValue, value);
+    }
+
+    public decimal? SellDeviationValue
+    {
+        get => _sellDeviationValue;
+        set => SetProperty(ref _sellDeviationValue, value);
+    }
+
+    public decimal? InitialCapitalValue
+    {
+        get => _initialCapitalValue;
+        set => SetProperty(ref _initialCapitalValue, value);
+    }
+
+    public decimal? CommissionPercentValue
+    {
+        get => _commissionPercentValue;
+        set => SetProperty(ref _commissionPercentValue, value);
+    }
+
+    public decimal? StampDutyPercentValue
+    {
+        get => _stampDutyPercentValue;
+        set => SetProperty(ref _stampDutyPercentValue, value);
+    }
+
+    public ObservableCollection<IndexOption> Indexes { get; }
+
+    public IndexOption SelectedIndex
+    {
+        get => _selectedIndex;
+        set => SetProperty(ref _selectedIndex, value);
+    }
+
+    public ObservableCollection<PositionOption> PositionOptions { get; }
+
+    public PositionOption SelectedPosition
+    {
+        get => _selectedPosition;
+        set => SetProperty(ref _selectedPosition, value);
+    }
+
+    public ObservableCollection<SourceOption> SourceOptions { get; }
+
+    public SourceOption SelectedSource
+    {
+        get => _selectedSource;
+        set
+        {
+            if (SetProperty(ref _selectedSource, value))
+            {
+                OnPropertyChanged(nameof(SelectedSourceNote));
+            }
+        }
+    }
+
+    /// <summary>当前数据平台的接入说明。</summary>
+    public string SelectedSourceNote => _selectedSource?.Note ?? string.Empty;
+
+    // ==================== 状态 ====================
+
+    public bool IsBusy
+    {
+        get => _isBusy;
+        set
+        {
+            if (SetProperty(ref _isBusy, value))
+            {
+                RunCommand.RaiseCanExecuteChanged();
+                RunCompareCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public string RunButtonText
+    {
+        get => _runButtonText;
+        set => SetProperty(ref _runButtonText, value);
+    }
+
+    public string StatusText
+    {
+        get => _statusText;
+        set => SetProperty(ref _statusText, value);
+    }
+
+    public IBrush StatusBrush
+    {
+        get => _statusBrush;
+        set => SetProperty(ref _statusBrush, value);
+    }
+
+    /// <summary>数据源徽章文案，如「腾讯财经」「离线演示数据」。</summary>
+    public string SourceBadge
+    {
+        get => _sourceBadge;
+        set => SetProperty(ref _sourceBadge, value);
+    }
+
+    public IBrush SourceBadgeBrush
+    {
+        get => _sourceBadgeBrush;
+        set => SetProperty(ref _sourceBadgeBrush, value);
+    }
+
+    /// <summary>降级/提示信息。</summary>
+    public string NoticeText
+    {
+        get => _noticeText;
+        set => SetProperty(ref _noticeText, value);
+    }
+
+    public bool HasNotice
+    {
+        get => _hasNotice;
+        set => SetProperty(ref _hasNotice, value);
+    }
+
+    public string ResultTitle
+    {
+        get => _resultTitle;
+        set => SetProperty(ref _resultTitle, value);
+    }
+
+    public string ResultCode
+    {
+        get => _resultCode;
+        set => SetProperty(ref _resultCode, value);
+    }
+
+    public string ResultSubtitle
+    {
+        get => _resultSubtitle;
+        set => SetProperty(ref _resultSubtitle, value);
+    }
+
+    public string LastUpdatedText
+    {
+        get => _lastUpdatedText;
+        set => SetProperty(ref _lastUpdatedText, value);
+    }
+
+    public bool IsSidebarOpen
+    {
+        get => _isSidebarOpen;
+        set => SetProperty(ref _isSidebarOpen, value);
+    }
+
+    // ==================== 结果 ====================
+
+    public ObservableCollection<StatItem> Stats { get; }
+
+    public ObservableCollection<MetricGroup> MetricGroups { get; }
+
+    public ObservableCollection<TradeRow> Trades { get; }
+
+    public bool HasTrades
+    {
+        get => _hasTrades;
+        set => SetProperty(ref _hasTrades, value);
+    }
+
+    public string TradeCountText
+    {
+        get => _tradeCountText;
+        set => SetProperty(ref _tradeCountText, value);
+    }
+
+    public ChartModel DeviationChart
+    {
+        get => _deviationChart;
+        set => SetProperty(ref _deviationChart, value);
+    }
+
+    public ChartModel PriceChart
+    {
+        get => _priceChart;
+        set => SetProperty(ref _priceChart, value);
+    }
+
+    public ChartModel EquityChart
+    {
+        get => _equityChart;
+        set => SetProperty(ref _equityChart, value);
+    }
+
+    public ObservableCollection<LegendItem> DeviationLegend { get; }
+
+    public ObservableCollection<LegendItem> PriceLegend
+    {
+        get => _priceLegend;
+        set => SetProperty(ref _priceLegend, value);
+    }
+
+    public ObservableCollection<LegendItem> EquityLegend { get; }
+
+    // ==================== 生命周期 ====================
+
+    /// <summary>注入文件选择器（由桌面/网页/安卓宿主在窗口创建后调用）。</summary>
+    public void AttachStorageProvider(IStorageProvider? storageProvider)
+    {
+        _storageProvider = storageProvider;
+    }
+
+    /// <summary>启动时先刷新持仓看板（默认页），回测页在切换时按需自动执行。</summary>
+    public async Task InitializeAsync()
+    {
+        await Portfolio.RefreshAsync().ConfigureAwait(true);
+
+        // 上次退出时若正在监测，恢复日间监测
+        Portfolio.StartMonitorIfConfigured();
+    }
+
+    /// <summary>重置全部参数为默认值。</summary>
+    public void ResetParameters()
+    {
+        _customBars = null;
+        SymbolText = "510500";
+        StartDateText = DateTime.Today.AddYears(-1).ToString("yyyy-MM-dd");
+        EndDateText = DateTime.Today.ToString("yyyy-MM-dd");
+        MaPeriodValue = 20m;
+        BuyDeviationValue = -4m;
+        SellDeviationValue = 5m;
+        InitialCapitalValue = 100000m;
+        CommissionPercentValue = 0.05m;
+        StampDutyPercentValue = 0m;
+        SelectedIndex = Indexes.First(x => x.Code == IndexCatalog.DefaultCode);
+        SelectedPosition = PositionOptions[0];
+        SelectedSource = SourceOptions[0];
+        StatusText = "已恢复默认参数";
+        StatusBrush = Palette.Secondary;
+    }
+
+    /// <summary>快捷区间：1y / 3y / 5y / all。</summary>
+    public void ApplyQuickRange(string key)
+    {
+        var today = DateTime.Today;
+        EndDateText = today.ToString("yyyy-MM-dd");
+        StartDateText = key switch
+        {
+            "3y" => today.AddYears(-3).ToString("yyyy-MM-dd"),
+            "5y" => today.AddYears(-5).ToString("yyyy-MM-dd"),
+            "all" => "2013-01-01",
+            _ => today.AddYears(-1).ToString("yyyy-MM-dd"),
+        };
+
+        StatusText = $"区间已切换为 {StartDateText} 至 {EndDateText}";
+        StatusBrush = Palette.Secondary;
+    }
+
+    /// <summary>策略预设：steady 稳健 / balanced 均衡 / aggressive 激进。</summary>
+    public void ApplyPreset(string key)
+    {
+        switch (key)
+        {
+            case "steady":
+                MaPeriodValue = 60m;
+                BuyDeviationValue = -6m;
+                SellDeviationValue = 8m;
+                break;
+            case "aggressive":
+                MaPeriodValue = 10m;
+                BuyDeviationValue = -3m;
+                SellDeviationValue = 4m;
+                break;
+            default:
+                MaPeriodValue = 20m;
+                BuyDeviationValue = -4m;
+                SellDeviationValue = 5m;
+                break;
+        }
+
+        StatusText = "已应用策略预设";
+        StatusBrush = Palette.Secondary;
+    }
+
+    // ==================== 回测 ====================
+
+    /// <summary>执行一次回测并刷新界面数据。</summary>
+    public async Task RunAsync()
+    {
+        if (IsBusy || IsCompareRunning)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        RunButtonText = "计算中…";
+        StatusText = "正在获取行情并计算偏离率…";
+        StatusBrush = Palette.Warn;
+
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            var request = BuildRequest();
+            var outcome = await _service
+                .RunAsync(request, SelectedSource.Mode, SelectedSource.ProviderId, _customBars)
+                .ConfigureAwait(true);
+            stopwatch.Stop();
+
+            if (!outcome.Ok)
+            {
+                ApplyFailure(outcome.Result.Error ?? "回测失败");
+                return;
+            }
+
+            ApplyOutcome(outcome, stopwatch.Elapsed);
+
+            _detailCache[outcome.Result.Stock.Symbol] = outcome;
+            SaveSettings();
+        }
+        catch (FormatException ex)
+        {
+            ApplyFailure(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("回测执行异常", ex);
+            ApplyFailure("回测异常：" + ex.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+            RunButtonText = "开始回测";
+        }
+    }
+
+    private BacktestRequest BuildRequest()
+    {
+        if (!SymbolParser.TryParse(SymbolText, out _, out var error))
+        {
+            throw new FormatException(error);
+        }
+
+        var start = ParseDate(StartDateText, "起始日期");
+        var end = ParseDate(EndDateText, "截止日期");
+
+        return new BacktestRequest
+        {
+            Symbol = SymbolText.Trim(),
+            BenchmarkCode = SelectedIndex?.Code ?? IndexCatalog.DefaultCode,
+            Start = start,
+            End = end,
+            MaPeriod = (int)(MaPeriodValue ?? 20m),
+            BuyDeviation = (double)(BuyDeviationValue ?? -4m),
+            SellDeviation = (double)(SellDeviationValue ?? 5m),
+            InitialCapital = (double)(InitialCapitalValue ?? 100000m),
+            CommissionRate = (double)(CommissionPercentValue ?? 0.05m) / 100d,
+            StampDutyRate = (double)(StampDutyPercentValue ?? 0m) / 100d,
+            PositionRatio = SelectedPosition?.Ratio ?? 1d,
+            MinCommission = 5d,
+        };
+    }
+
+    /// <summary>
+    /// 根据数据平台注册表生成下拉选项：自动 → 各在线平台 → 离线演示。
+    /// 新增平台时只需在 <see cref="DataProviderRegistry"/> 注册，界面自动生效。
+    /// </summary>
+    private static ObservableCollection<SourceOption> BuildSourceOptions()
+    {
+        var options = new ObservableCollection<SourceOption>
+        {
+            new(
+                "自动（在线优先，失败回退演示数据）",
+                DataSourceMode.Auto,
+                null,
+                "按优先级尝试：" + string.Join(" → ", DataProviderRegistry.AutoChain.Select(p => p.Name)) + "。"),
+        };
+
+        foreach (var provider in DataProviderRegistry.OnlineChoices)
+        {
+            options.Add(new SourceOption(provider.Name, DataSourceMode.Online, provider.Id, provider.Note));
+        }
+
+        options.Add(new SourceOption(
+            "离线演示数据",
+            DataSourceMode.Offline,
+            DataProviderRegistry.OfflineProviderId,
+            "本地生成的确定性行情，断网、演示或界面预览时使用。"));
+
+        return options;
+    }
+
+    /// <summary>解析 yyyy-MM-dd 日期文本，失败时抛出带字段名的格式异常。</summary>
+    private static DateTime ParseDate(string? text, string fieldName)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw new FormatException($"{fieldName}不能为空，格式为 yyyy-MM-dd。");
+        }
+
+        var value = text.Trim();
+        if (DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var exact) ||
+            DateTime.TryParse(value, CultureInfo.CurrentCulture, DateTimeStyles.None, out exact))
+        {
+            return exact.Date;
+        }
+
+        throw new FormatException($"{fieldName}「{text}」格式不正确，请使用 yyyy-MM-dd。");
+    }
+
+    private void ApplyFailure(string message)    {
+        StatusText = message;
+        StatusBrush = Palette.Up;
+        NoticeText = message;
+        HasNotice = true;
+        AppLog.Error("回测失败：" + message);
+    }
+
+    private void ApplyOutcome(BacktestOutcome outcome, TimeSpan elapsed)
+    {
+        var result = outcome.Result;
+        var metrics = result.Metrics;
+        var stats = result.DeviationStats;
+        var index = IndexCatalog.Get(result.Request.BenchmarkCode);
+
+        ResultTitle = string.IsNullOrWhiteSpace(result.Stock.Name) ? result.Request.Symbol : result.Stock.Name;
+        ResultCode = result.Stock.Symbol.ToUpperInvariant();
+        ResultSubtitle = $"{Format.Date(result.FirstDate)} → {Format.Date(result.LastDate)} · {result.Request.Describe()}";
+
+        SourceBadge = outcome.IsDemo ? "离线演示数据" : outcome.SourceName;
+        SourceBadgeBrush = outcome.IsDemo ? Palette.Warn : Palette.Accent;
+
+        LastUpdatedText = $"更新于 {DateTime.Now:HH:mm:ss} · 耗时 {elapsed.TotalMilliseconds:0} ms";
+        StatusText = $"已完成 · {result.Deviations.Count} 个交易日 · {result.Trades.Count} 笔交易";
+        StatusBrush = Palette.Accent;
+
+        if (outcome.Messages.Count > 0)
+        {
+            NoticeText = string.Join("  ", outcome.Messages.Distinct());
+            HasNotice = true;
+        }
+        else
+        {
+            NoticeText = string.Empty;
+            HasNotice = false;
+        }
+
+        FillStats(result, index.Name);
+        FillMetrics(result, index.Name);
+        FillTrades(result);
+        FillCharts(result);
+    }
+
+    private void FillStats(BacktestResult result, string indexName)
+    {
+        var m = result.Metrics;
+        var d = result.DeviationStats;
+
+        Stats.Clear();
+        Stats.Add(new StatItem
+        {
+            Label = "策略收益率",
+            Value = Format.Percent(m.StrategyReturn),
+            Sub = $"年化 {Format.Percent(m.AnnualizedReturn)}",
+            ValueBrush = Palette.Tone(m.StrategyReturn),
+            AccentBrush = Palette.Accent,
+        });
+        Stats.Add(new StatItem
+        {
+            Label = $"基准收益 · {indexName}",
+            Value = Format.Percent(m.BenchmarkReturn),
+            Sub = $"超额 {Format.Percent(m.ExcessReturn)}",
+            ValueBrush = Palette.Tone(m.BenchmarkReturn),
+            AccentBrush = Palette.Violet,
+        });
+        Stats.Add(new StatItem
+        {
+            Label = "个股持有收益",
+            Value = Format.Percent(m.StockReturn),
+            Sub = "同期买入并持有",
+            ValueBrush = Palette.Tone(m.StockReturn),
+            AccentBrush = Palette.Muted,
+        });
+        Stats.Add(new StatItem
+        {
+            Label = "最大回撤",
+            Value = Format.Percent(m.MaxDrawdown),
+            Sub = $"{Format.Date(m.MaxDrawdownPeakDate)} → {Format.Date(m.MaxDrawdownTroughDate)}",
+            ValueBrush = Palette.Up,
+            AccentBrush = Palette.Up,
+        });
+        Stats.Add(new StatItem
+        {
+            Label = "当前偏离率",
+            Value = Format.Deviation(d.Current),
+            Sub = Format.Date(d.CurrentDate),
+            ValueBrush = Palette.Tone(d.Current),
+            AccentBrush = Palette.Accent,
+        });
+        Stats.Add(new StatItem
+        {
+            Label = "区间最大偏离率",
+            Value = Format.Deviation(d.Max),
+            Sub = $"最小 {Format.Deviation(d.Min)} · 均值 {Format.Deviation(d.Mean)}",
+            ValueBrush = Palette.Tone(d.Max),
+            AccentBrush = Palette.Warn,
+        });
+        Stats.Add(new StatItem
+        {
+            Label = "交易次数 · 胜率",
+            Value = $"{m.TradeCount} · {Format.PercentPlain(m.WinRate, 1)}",
+            Sub = $"持仓中 {m.OpenTradeCount} 笔",
+            ValueBrush = Palette.Text,
+            AccentBrush = Palette.Accent,
+        });
+        Stats.Add(new StatItem
+        {
+            Label = "夏普比率",
+            Value = Format.Number(m.Sharpe, 2),
+            Sub = $"年化波动 {Format.PercentPlain(m.AnnualVolatility, 2)}",
+            ValueBrush = Palette.Tone(m.Sharpe),
+            AccentBrush = Palette.Violet,
+        });
+    }
+
+    private void FillMetrics(BacktestResult result, string indexName)
+    {
+        var m = result.Metrics;
+        var d = result.DeviationStats;
+
+        MetricGroups.Clear();
+        MetricGroups.Add(new MetricGroup
+        {
+            Title = "收益",
+            Items = new[]
+            {
+                Metric("策略收益率", Format.Percent(m.StrategyReturn), Palette.Tone(m.StrategyReturn)),
+                Metric($"基准收益 · {indexName}", Format.Percent(m.BenchmarkReturn), Palette.Tone(m.BenchmarkReturn)),
+                Metric("个股持有收益", Format.Percent(m.StockReturn), Palette.Tone(m.StockReturn)),
+                Metric("超额收益", Format.Percent(m.ExcessReturn), Palette.Tone(m.ExcessReturn)),
+                Metric("年化收益率", Format.Percent(m.AnnualizedReturn), Palette.Tone(m.AnnualizedReturn)),
+                Metric("期末净值", Format.Number(m.FinalNav, 4)),
+                Metric("期末权益", Format.Money(m.FinalEquity, 0)),
+            },
+        });
+
+        MetricGroups.Add(new MetricGroup
+        {
+            Title = "风险",
+            Items = new[]
+            {
+                Metric("最大回撤", Format.Percent(m.MaxDrawdown), Palette.Up),
+                Metric("回撤起点", Format.Date(m.MaxDrawdownPeakDate)),
+                Metric("回撤低点", Format.Date(m.MaxDrawdownTroughDate)),
+                Metric("年化波动率", Format.PercentPlain(m.AnnualVolatility, 2)),
+                Metric("夏普比率", Format.Number(m.Sharpe, 2)),
+                Metric("持仓占比", Format.PercentPlain(m.Exposure, 1)),
+                Metric("交易日数", m.TradingDays.ToString()),
+            },
+        });
+
+        MetricGroups.Add(new MetricGroup
+        {
+            Title = "交易",
+            Items = new[]
+            {
+                Metric("已平仓次数", m.TradeCount.ToString()),
+                Metric("持仓中", m.OpenTradeCount.ToString()),
+                Metric("胜率", Format.PercentPlain(m.WinRate, 1)),
+                Metric("盈亏比", Format.Number(m.ProfitFactor, 2)),
+                Metric("平均盈利", m.WinCount > 0 ? Format.Money(m.AvgWin, 0) : "—", Palette.Up),
+                Metric("平均亏损", m.LossCount > 0 ? Format.Money(m.AvgLoss, 0) : "—", Palette.Down),
+                Metric("平均持仓", $"{m.AvgHoldingDays:0.#} 交易日"),
+                Metric("累计手续费", Format.Money(m.TotalCommission, 2)),
+            },
+        });
+
+        MetricGroups.Add(new MetricGroup
+        {
+            Title = "偏离率",
+            Items = new[]
+            {
+                Metric("当前偏离率", Format.Deviation(d.Current), Palette.Tone(d.Current)),
+                Metric("区间均值", Format.Deviation(d.Mean)),
+                Metric("标准差", Format.Number(d.Std, 2)),
+                Metric("最大值", $"{Format.Deviation(d.Max)} · {Format.Date(d.MaxDate)}", Palette.Up),
+                Metric("最小值", $"{Format.Deviation(d.Min)} · {Format.Date(d.MinDate)}", Palette.Down),
+                Metric("均线上方占比", Format.PercentPlain(d.AboveMaRatio, 1)),
+                Metric("买入信号 / 卖出信号", $"{d.BuySignals} / {d.SellSignals}"),
+            },
+        });
+    }
+
+    private static MetricItem Metric(string label, string value, IBrush? brush = null) =>
+        new() { Label = label, Value = value, ValueBrush = brush ?? Palette.Text };
+
+    private void FillTrades(BacktestResult result)
+    {
+        Trades.Clear();
+
+        foreach (var trade in result.Trades)
+        {
+            Trades.Add(new TradeRow
+            {
+                No = trade.No.ToString(),
+                EntryDate = Format.Date(trade.EntryDate),
+                EntryPrice = Format.Price(trade.EntryPrice),
+                ExitDate = trade.IsOpen ? "—" : Format.Date(trade.ExitDate ?? default),
+                ExitPrice = trade.IsOpen ? "—" : Format.Price(trade.ExitPrice ?? 0d),
+                Shares = trade.Shares.ToString("N0"),
+                Profit = (trade.Profit >= 0 ? "+" : "-") + Format.Money(Math.Abs(trade.Profit), 0),
+                Return = Format.Percent(trade.ReturnRate),
+                HoldingDays = trade.IsOpen ? "—" : trade.HoldingDays.ToString(),
+                Status = trade.Status,
+                ProfitBrush = trade.Profit >= 0 ? Palette.Up : Palette.Down,
+                StatusBrush = trade.IsOpen ? Palette.Warn : Palette.Secondary,
+            });
+        }
+
+        HasTrades = Trades.Count > 0;
+        TradeCountText = $"共 {Trades.Count} 笔 · 持仓中 {result.Metrics.OpenTradeCount} 笔";
+    }
+
+    private void FillCharts(BacktestResult result)
+    {
+        DeviationChart = ChartBuilder.BuildDeviation(result);
+        PriceChart = ChartBuilder.BuildPrice(result);
+        EquityChart = ChartBuilder.BuildEquity(result);
+
+        PriceLegend = new ObservableCollection<LegendItem>
+        {
+            new() { Name = "收盘价", Brush = Palette.Text },
+            new() { Name = $"均线 MA{result.Request.MaPeriod}", Brush = Palette.Warn },
+            new() { Name = "买入点", Brush = Palette.Up },
+            new() { Name = "卖出点", Brush = Palette.Down },
+        };
+    }
+
+    private void ResetResultPlaceholders()
+    {
+        Stats.Clear();
+        Stats.Add(new StatItem { Label = "策略收益率", Value = "—", Sub = "等待回测", AccentBrush = Palette.Accent });
+        Stats.Add(new StatItem { Label = "基准收益", Value = "—", Sub = "选择指数后可对比", AccentBrush = Palette.Violet });
+        Stats.Add(new StatItem { Label = "个股持有收益", Value = "—", Sub = "同期买入并持有", AccentBrush = Palette.Muted });
+        Stats.Add(new StatItem { Label = "最大回撤", Value = "—", Sub = "基于每日净值", AccentBrush = Palette.Up });
+        Stats.Add(new StatItem { Label = "当前偏离率", Value = "—", Sub = "最新交易日", AccentBrush = Palette.Accent });
+        Stats.Add(new StatItem { Label = "区间最大偏离率", Value = "—", Sub = "含发生日期", AccentBrush = Palette.Warn });
+        Stats.Add(new StatItem { Label = "交易次数 · 胜率", Value = "—", Sub = "已平仓统计", AccentBrush = Palette.Accent });
+        Stats.Add(new StatItem { Label = "夏普比率", Value = "—", Sub = "无风险利率 2%", AccentBrush = Palette.Violet });
+
+        MetricGroups.Clear();
+        Trades.Clear();
+        HasTrades = false;
+        TradeCountText = "共 0 笔";
+    }
+
+    private async Task ImportCsvAsync()
+    {
+        if (_storageProvider is null)
+        {
+            ApplyFailure("当前平台不支持文件选择，请把 CSV 放在可访问目录后重试。");
+            return;
+        }
+
+        try
+        {
+            var files = await _storageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "选择日线 CSV 文件",
+                AllowMultiple = false,
+                FileTypeFilter = new[]
+                {
+                    new FilePickerFileType("CSV / 文本") { Patterns = new[] { "*.csv", "*.txt" } },
+                    new FilePickerFileType("所有文件") { Patterns = new[] { "*" } },
+                },
+            }).ConfigureAwait(true);
+
+            if (files.Count == 0)
+            {
+                return;
+            }
+
+            var file = files[0];
+            await using var stream = await file.OpenReadAsync().ConfigureAwait(true);
+            using var reader = new StreamReader(stream);
+            var text = await reader.ReadToEndAsync().ConfigureAwait(true);
+
+            if (!CsvBarLoader.TryLoad(text, out var bars, out var error))
+            {
+                ApplyFailure("CSV 解析失败：" + error);
+                return;
+            }
+
+            var name = Path.GetFileNameWithoutExtension(file.Name);
+            _customBars = new BarSeries
+            {
+                Symbol = name,
+                Name = name,
+                SourceName = "本地 CSV",
+                IsDemo = true,
+                Bars = bars,
+            };
+
+            SymbolText = name;
+            SymbolHint = $"已导入 {bars.Count} 根日线（{bars[0].Date:yyyy-MM-dd} 起）";
+            SourceBadge = "本地 CSV";
+            SourceBadgeBrush = Palette.Warn;
+            StatusText = "CSV 导入成功，正在回测…";
+            StatusBrush = Palette.Warn;
+
+            await RunAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("CSV 导入异常", ex);
+            ApplyFailure("CSV 导入失败：" + ex.Message);
+        }
+    }
+
+    // ==================== 自选股与多标的对比 ====================
+
+    /// <summary>自选股列表。</summary>
+    public ObservableCollection<WatchlistItem> Watchlist { get; }
+
+    /// <summary>多标的对比结果。</summary>
+    public ObservableCollection<CompareRow> CompareRows { get; }
+
+    /// <summary>待添加的代码输入。</summary>
+    public string NewSymbolText
+    {
+        get => _newSymbolText;
+        set => SetProperty(ref _newSymbolText, value);
+    }
+
+    public bool HasWatchlist
+    {
+        get => _hasWatchlist;
+        private set => SetProperty(ref _hasWatchlist, value);
+    }
+
+    public string WatchlistCountText
+    {
+        get => _watchlistCountText;
+        private set => SetProperty(ref _watchlistCountText, value);
+    }
+
+    public string CompareButtonText
+    {
+        get => _compareButtonText;
+        private set => SetProperty(ref _compareButtonText, value);
+    }
+
+    public bool HasCompare
+    {
+        get => _hasCompare;
+        private set => SetProperty(ref _hasCompare, value);
+    }
+
+    public bool IsCompareRunning
+    {
+        get => _isCompareRunning;
+        private set
+        {
+            if (SetProperty(ref _isCompareRunning, value))
+            {
+                RunCompareCommand.RaiseCanExecuteChanged();
+                RunCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public double CompareProgress
+    {
+        get => _compareProgress;
+        private set => SetProperty(ref _compareProgress, value);
+    }
+
+    public string CompareProgressText
+    {
+        get => _compareProgressText;
+        private set => SetProperty(ref _compareProgressText, value);
+    }
+
+    public string CompareSummaryText
+    {
+        get => _compareSummaryText;
+        private set => SetProperty(ref _compareSummaryText, value);
+    }
+
+    /// <summary>配置持久化状态提示。</summary>
+    public string SettingsHint
+    {
+        get => _settingsHint;
+        private set => SetProperty(ref _settingsHint, value);
+    }
+
+    /// <summary>
+    /// 初始化配置：载入自选股、持仓、上次参数与数据平台。
+    /// </summary>
+    /// <param name="settingsDirectory">主配置目录（不会被编译清理）。</param>
+    /// <param name="locationNote">目录解析说明。</param>
+    /// <param name="mirrorDirectory">镜像目录（调试目录 Settings）。</param>
+    public void Initialize(string? settingsDirectory, string? locationNote = null, string? mirrorDirectory = null)
+    {
+        SettingsDirectory = settingsDirectory;
+        _settingsStore = new SettingsStore(settingsDirectory, mirrorDirectory);
+        ApplySettings(_settingsStore.Load());
+
+        var notes = new List<string>();
+        if (!string.IsNullOrWhiteSpace(locationNote))
+        {
+            notes.Add(locationNote!);
+        }
+
+        if (_settingsStore.LoadedFromBackup)
+        {
+            notes.Add("本次使用备份配置（settings.json.bak）");
+        }
+
+        SettingsHint = _settingsStore.IsPersistent
+            ? $"配置：{_settingsStore.FilePath}" + (notes.Count > 0 ? " · " + string.Join(" · ", notes) : string.Empty)
+            : "当前平台不支持本地文件，配置仅在本次运行内有效";
+    }
+
+    /// <summary>配置目录（供「打开配置目录」使用）。</summary>
+    public string? SettingsDirectory { get; private set; }
+
+    private void ApplySettings(AppSettings settings)
+    {
+        // 先应用主题，避免首屏闪一下默认配色
+        ThemeManager.Apply(settings.Theme);
+        OnPropertyChanged(nameof(ThemeButtonText));
+
+        foreach (var item in Watchlist)
+        {
+            item.PropertyChanged -= OnWatchlistItemChanged;
+        }
+
+        Watchlist.Clear();
+
+        foreach (var entry in settings.Watchlist)
+        {
+            if (!SymbolParser.TryParse(entry.Symbol, out var info, out _))
+            {
+                continue;
+            }
+
+            var item = new WatchlistItem
+            {
+                Symbol = info.TencentId,
+                Name = entry.Name,
+                IsSelected = entry.Selected,
+                IsFromHolding = entry.IsHolding,
+            };
+            item.PropertyChanged += OnWatchlistItemChanged;
+            Watchlist.Add(item);
+        }
+
+        if (settings.Parameters is { } parameters)
+        {
+            ApplyParameters(parameters);
+        }
+
+        if (!string.IsNullOrWhiteSpace(settings.ProviderId))
+        {
+            var option = SourceOptions.FirstOrDefault(x =>
+                string.Equals(x.ProviderId, settings.ProviderId, StringComparison.OrdinalIgnoreCase));
+            if (option is not null)
+            {
+                SelectedSource = option;
+            }
+        }
+
+        Portfolio.Initialize(settings.Portfolio ?? new PortfolioSettings());
+
+        // 自选股与持仓共用同一份配置：持仓里的标的自动出现在回测页
+        SyncWatchlistFromHoldings(dropLegacyDefaults: true);
+
+        RefreshWatchlistCounters();
+    }
+
+    /// <summary>
+    /// 把持仓同步到自选股列表（同一份配置）。持仓标的标记为「持仓」，手动追加的保留为「自选」。
+    /// </summary>
+    /// <param name="dropLegacyDefaults">是否清掉旧版本默认种下的示例自选股（已有持仓时）。</param>
+    private void SyncWatchlistFromHoldings(bool dropLegacyDefaults)
+    {
+        var holdings = Portfolio.GetHoldings();
+        var holdingSymbols = holdings.Select(h => h.Symbol).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (dropLegacyDefaults && holdings.Count > 0)
+        {
+            // 旧版本首次启动会种下这 4 只示例；用户已经配置了持仓时不应再显示
+            var legacySeeds = new HashSet<string>(
+                new[] { "sh510500", "sh510300", "sh600519", "sz300750" },
+                StringComparer.OrdinalIgnoreCase);
+
+            for (var i = Watchlist.Count - 1; i >= 0; i--)
+            {
+                var item = Watchlist[i];
+                if (!item.IsFromHolding && legacySeeds.Contains(item.Symbol) && !holdingSymbols.Contains(item.Symbol))
+                {
+                    item.PropertyChanged -= OnWatchlistItemChanged;
+                    Watchlist.RemoveAt(i);
+                }
+            }
+        }
+
+        // 已从持仓删除的标的，同步移除
+        for (var i = Watchlist.Count - 1; i >= 0; i--)
+        {
+            var item = Watchlist[i];
+            if (item.IsFromHolding && !holdingSymbols.Contains(item.Symbol))
+            {
+                item.PropertyChanged -= OnWatchlistItemChanged;
+                Watchlist.RemoveAt(i);
+            }
+        }
+
+        // 补齐持仓标的
+        foreach (var (symbol, name) in holdings)
+        {
+            var existing = Watchlist.FirstOrDefault(x => string.Equals(x.Symbol, symbol, StringComparison.OrdinalIgnoreCase));
+            if (existing is null)
+            {
+                var item = new WatchlistItem
+                {
+                    Symbol = symbol,
+                    Name = name,
+                    IsSelected = true,
+                    IsFromHolding = true,
+                };
+                item.PropertyChanged += OnWatchlistItemChanged;
+                Watchlist.Add(item);
+            }
+            else
+            {
+                existing.IsFromHolding = true;
+                if (string.IsNullOrWhiteSpace(existing.Name) && !string.IsNullOrWhiteSpace(name))
+                {
+                    existing.Name = name;
+                }
+            }
+        }
+
+        RefreshWatchlistCounters();
+    }
+
+    private void ApplyParameters(BacktestRequest parameters)
+    {
+        parameters.Normalize();
+
+        if (!string.IsNullOrWhiteSpace(parameters.Symbol))
+        {
+            SymbolText = parameters.Symbol;
+        }
+
+        if (IndexCatalog.Exists(parameters.BenchmarkCode))
+        {
+            SelectedIndex = Indexes.First(x => x.Code == parameters.BenchmarkCode);
+        }
+
+        StartDateText = parameters.Start.ToString("yyyy-MM-dd");
+        EndDateText = parameters.End.ToString("yyyy-MM-dd");
+        MaPeriodValue = parameters.MaPeriod;
+        BuyDeviationValue = (decimal)parameters.BuyDeviation;
+        SellDeviationValue = (decimal)parameters.SellDeviation;
+        InitialCapitalValue = (decimal)parameters.InitialCapital;
+        CommissionPercentValue = (decimal)(parameters.CommissionRate * 100d);
+        StampDutyPercentValue = (decimal)(parameters.StampDutyRate * 100d);
+
+        var position = PositionOptions.FirstOrDefault(x => Math.Abs(x.Ratio - parameters.PositionRatio) < 0.001d);
+        if (position is not null)
+        {
+            SelectedPosition = position;
+        }
+    }
+
+    private void SaveSettings()
+    {
+        if (_settingsStore is null)
+        {
+            return;
+        }
+
+        BacktestRequest? parameters = null;
+        try
+        {
+            parameters = BuildRequest();
+        }
+        catch (FormatException)
+        {
+            parameters = null;
+        }
+
+        var settings = new AppSettings
+        {
+            Watchlist = Watchlist
+                .Select(x => new WatchlistEntry
+                {
+                    Symbol = x.Symbol,
+                    Name = x.Name,
+                    Selected = x.IsSelected,
+                    IsHolding = x.IsFromHolding,
+                })
+                .ToList(),
+            Parameters = parameters,
+            ProviderId = SelectedSource?.ProviderId ?? string.Empty,
+            Theme = ThemeManager.Current,
+            Portfolio = Portfolio.CollectSettings(),
+        };
+
+        var saved = _settingsStore.Save(settings);
+        SettingsHint = !_settingsStore.IsPersistent
+            ? "当前平台不支持本地文件，配置仅在本次运行内有效"
+            : saved
+                ? $"已保存 · {_settingsStore.FilePath}"
+                : $"保存失败：{_settingsStore.LastError ?? "请检查目录写入权限"}";
+    }
+
+    private void OnWatchlistItemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(WatchlistItem.IsSelected))
+        {
+            return;
+        }
+
+        RefreshWatchlistCounters();
+        SaveSettings();
+    }
+
+    private void RefreshWatchlistCounters()
+    {
+        var selected = Watchlist.Count(x => x.IsSelected);
+        HasWatchlist = Watchlist.Count > 0;
+        WatchlistCountText = $"{Watchlist.Count} 只 · 已选 {selected}";
+        CompareButtonText = selected > 0 ? $"回测选中标的（{selected}）" : "回测选中标的";
+        UpdateCompareCommandStates();
+    }
+
+    private void UpdateCompareCommandStates()
+    {
+        RunCompareCommand.RaiseCanExecuteChanged();
+        RunCommand.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>把输入框里的代码加入自选股（自动去重并规范化）。</summary>
+    public void AddSymbol()
+    {
+        if (!SymbolParser.TryParse(NewSymbolText, out var info, out var error))
+        {
+            ApplyFailure(error);
+            return;
+        }
+
+        var existing = Watchlist.FirstOrDefault(x =>
+            string.Equals(x.Symbol, info.TencentId, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            StatusText = $"{info.Code} 已在自选股中";
+            StatusBrush = Palette.Warn;
+            return;
+        }
+
+        var item = new WatchlistItem { Symbol = info.TencentId, IsSelected = true, IsFromHolding = false };
+        item.PropertyChanged += OnWatchlistItemChanged;
+        Watchlist.Add(item);
+
+        NewSymbolText = string.Empty;
+        RefreshWatchlistCounters();
+        SaveSettings();
+
+        StatusText = $"已加入自选股：{info.Code}，点击「{CompareButtonText}」可批量对比";
+        StatusBrush = Palette.Accent;
+    }
+
+    /// <summary>移除一只自选股；若它来自持仓，则一并从持仓中删除，保证两边一致。</summary>
+    public void RemoveSymbol(WatchlistItem? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        var wasHolding = item.IsFromHolding;
+        item.PropertyChanged -= OnWatchlistItemChanged;
+        Watchlist.Remove(item);
+
+        if (wasHolding)
+        {
+            Portfolio.RemoveHoldingBySymbol(item.Symbol);
+        }
+
+        RefreshWatchlistCounters();
+        SaveSettings();
+
+        StatusText = wasHolding ? $"已从持仓与自选股移除 {item.ShortCode}" : $"已移除 {item.ShortCode}";
+        StatusBrush = Palette.Secondary;
+    }
+
+    /// <summary>清空对比结果。</summary>
+    public void ClearCompare()
+    {
+        CompareRows.Clear();
+        _detailCache.Clear();
+        HasCompare = false;
+        CompareSummaryText = string.Empty;
+    }
+
+    /// <summary>
+    /// 对勾选的自选股逐一回测，生成多标的对比表。
+    /// </summary>
+    public async Task RunCompareAsync()
+    {
+        if (IsCompareRunning || IsBusy)
+        {
+            return;
+        }
+
+        var targets = Watchlist.Where(x => x.IsSelected).ToList();
+        if (targets.Count == 0)
+        {
+            ApplyFailure("请先在自选股中勾选至少一只标的。");
+            return;
+        }
+
+        BacktestRequest template;
+        try
+        {
+            template = BuildRequest();
+        }
+        catch (FormatException ex)
+        {
+            ApplyFailure(ex.Message);
+            return;
+        }
+
+        IsCompareRunning = true;
+        IsBusy = true;
+        HasCompare = true;
+        CompareRows.Clear();
+        _detailCache.Clear();
+        CompareProgress = 0d;
+        CompareSummaryText = $"正在回测 {targets.Count} 只标的…";
+        StatusText = "多标的回测中…";
+        StatusBrush = Palette.Warn;
+
+        var succeeded = 0;
+        try
+        {
+            for (var i = 0; i < targets.Count; i++)
+            {
+                var item = targets[i];
+                CompareProgressText = $"{i + 1}/{targets.Count} · {item.ShortCode}";
+                CompareProgress = (double)i / targets.Count;
+                StatusText = $"多标的回测中… {i + 1}/{targets.Count} · {item.ShortCode}";
+
+                var request = template.Clone();
+                request.Symbol = item.Symbol;
+
+                try
+                {
+                    var outcome = await _service
+                        .RunAsync(request, SelectedSource.Mode, SelectedSource.ProviderId)
+                        .ConfigureAwait(true);
+
+                    if (!outcome.Ok)
+                    {
+                        CompareRows.Add(CompareRow.FromError(item, outcome.Result.Error ?? "回测失败"));
+                        continue;
+                    }
+
+                    item.Name = outcome.Result.Stock.Name;
+                    _detailCache[item.Symbol] = outcome;
+                    CompareRows.Add(CompareRow.From(outcome));
+                    succeeded++;
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error($"多标的回测失败：{item.Symbol}", ex);
+                    CompareRows.Add(CompareRow.FromError(item, ex.Message));
+                }
+            }
+
+            CompareProgress = 1d;
+            CompareProgressText = string.Empty;
+            CompareSummaryText = BuildCompareSummary(targets.Count, succeeded);
+            StatusText = $"多标的回测完成 · {succeeded}/{targets.Count} 只成功";
+            StatusBrush = Palette.Accent;
+
+            var first = targets.FirstOrDefault(t => _detailCache.ContainsKey(t.Symbol));
+            if (first is not null)
+            {
+                LoadDetail(first.Symbol);
+            }
+
+            SaveSettings();
+        }
+        finally
+        {
+            IsBusy = false;
+            IsCompareRunning = false;
+        }
+    }
+
+    private string BuildCompareSummary(int total, int succeeded)
+    {
+        var rows = CompareRows.Where(x => !x.HasError).ToList();
+        if (rows.Count == 0)
+        {
+            return $"{total} 只标的全部失败，请检查代码或切换数据源";
+        }
+
+        var average = rows.Average(x => x.StrategyValue);
+        var beat = rows.Count(x => x.ExcessValue > 0d);
+        return $"{succeeded}/{total} 只成功 · 平均策略收益 {Format.Percent(average)} · 跑赢基准 {beat} 只";
+    }
+
+    /// <summary>把某只对比标的的明细加载到下方图表区域。</summary>
+    public void LoadDetail(string symbol)
+    {
+        if (!_detailCache.TryGetValue(symbol, out var outcome))
+        {
+            return;
+        }
+
+        ApplyOutcome(outcome, TimeSpan.Zero);
+        SymbolText = outcome.Result.Request.Symbol;
+        LastUpdatedText = $"多标的回测 · {outcome.SourceName}";
+        StatusText = $"正在查看 {outcome.Result.Stock.Name} 的明细";
+        StatusBrush = Palette.Accent;
+    }
+}

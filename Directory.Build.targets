@@ -1,0 +1,24 @@
+<Project>
+
+  <!--
+    关闭 Avalonia 的构建遥测上报任务。
+    该任务会写入 %LOCALAPPDATA%\AvaloniaUI\BuildServices\buildtasks.log 并联网上报，
+    在离线环境、CI 或受限沙箱中会直接抛异常导致编译中断。
+  -->
+  <PropertyGroup>
+    <UsedAvaloniaProducts></UsedAvaloniaProducts>
+  </PropertyGroup>
+
+  <!--
+    编译后清除 Windows 的「标记为来自网络」标记（Zone.Identifier），
+    否则双击 exe 会弹出「无法验证发布者」的安全警告。
+    说明：这是 Windows 附件管理器对带网络标记文件的拦截，不是程序本身的问题。
+  -->
+  <Target Name="UnblockBuildOutput" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
+    <Exec Command="powershell -NoProfile -NonInteractive -Command &quot;Get-ChildItem -Path '$(TargetDir)*' -Include *.exe,*.dll -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue&quot;"
+          ContinueOnError="true"
+          StandardOutputImportance="low"
+          StandardErrorImportance="low" />
+  </Target>
+
+</Project>

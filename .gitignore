@@ -1,0 +1,29 @@
+## .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+
+## Rider / VS Code
+.idea/
+.vscode/
+
+## Build outputs
+artifacts/
+publish/
+*.apk
+*.aab
+
+## 本地运行配置（各人自己的持仓 / 自选股，不入库）
+Settings/
+settings.json
+settings.json.bak
+settings.json.corrupt-*
+
+## Avalonia snapshot tool output
+docs/images/generated/
+
+## OS
+Thumbs.db
+.DS_Store

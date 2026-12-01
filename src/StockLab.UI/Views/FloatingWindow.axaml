@@ -1,0 +1,252 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:StockLab.UI.ViewModels"
+        x:Class="StockLab.UI.Views.FloatingWindow"
+        x:DataType="vm:PortfolioViewModel"
+        Title="JaSeq 浮窗"
+        Width="408"
+        SizeToContent="Height"
+        MaxHeight="720"
+        Background="Transparent"
+        FontFamily="{DynamicResource FontUI}"
+        Icon="/Assets/app.png"
+        ShowInTaskbar="False"
+        SystemDecorations="None"
+        Topmost="True"
+        WindowStartupLocation="Manual"
+        mc:Ignorable="d">
+    <Design.DataContext>
+        <vm:PortfolioViewModel />
+    </Design.DataContext>
+
+    <Border Background="{DynamicResource BrushBgElevated}"
+            BorderBrush="{DynamicResource BrushBorder}"
+            BorderThickness="1"
+            CornerRadius="14">
+        <Grid RowDefinitions="Auto,Auto,Auto">
+
+            <!--  标题栏（可拖动）  -->
+            <Border x:Name="TitleBar"
+                    Padding="12,9"
+                    Background="{DynamicResource BrushPanel}"
+                    CornerRadius="14,14,0,0"
+                    PointerPressed="OnTitleBarPressed">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Border Width="7"
+                                Height="7"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource BrushAccentGradient}"
+                                CornerRadius="4" />
+                        <TextBlock VerticalAlignment="Center"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BrushText}"
+                                   Text="JaSeq 浮窗" />
+                        <TextBlock VerticalAlignment="Center"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="{Binding MonitorBadgeText}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
+                        <Button Classes="IconGhost"
+                                Click="OnModeClick"
+                                Content="轮播"
+                                FontSize="11"
+                                ToolTip.Tip="在「列表」与「单只轮播」之间切换" />
+                        <Button Classes="IconGhost"
+                                Click="OnScreenClick"
+                                Content="大屏"
+                                FontSize="11"
+                                ToolTip.Tip="切换到全屏大屏监测" />
+                        <Button Classes="IconGhost"
+                                Click="OnCloseClick"
+                                Content="✕"
+                                FontSize="11"
+                                ToolTip.Tip="关闭浮窗" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!--  列表模式  -->
+            <StackPanel x:Name="ListPanel" Grid.Row="1" Margin="10,8,10,4" Spacing="4">
+                <Grid Margin="4,0,4,2" ColumnDefinitions="96,74,68,86,*">
+                    <TextBlock FontSize="10" Foreground="{DynamicResource BrushTextMuted}" Text="名称" />
+                    <TextBlock Grid.Column="1"
+                               FontSize="10"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               Text="现价"
+                               TextAlignment="Right" />
+                    <TextBlock Grid.Column="2"
+                               FontSize="10"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               Text="日涨幅"
+                               TextAlignment="Right" />
+                    <TextBlock Grid.Column="3"
+                               FontSize="10"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               Text="盈亏"
+                               TextAlignment="Right" />
+                    <TextBlock Grid.Column="4"
+                               FontSize="10"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               Text="偏离率"
+                               TextAlignment="Right" />
+                </Grid>
+
+                <ScrollViewer MaxHeight="440" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding Rows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:HoldingRow">
+                                <Grid Margin="4,3"
+                                      ColumnDefinitions="96,74,68,86,*"
+                                      ToolTip.Tip="{Binding Symbol}">
+                                    <TextBlock VerticalAlignment="Center"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource BrushText}"
+                                               Text="{Binding Name}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1"
+                                               VerticalAlignment="Center"
+                                               FontFamily="{DynamicResource FontNumber}"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource BrushTextSecondary}"
+                                               Text="{Binding PriceText}"
+                                               TextAlignment="Right" />
+                                    <TextBlock Grid.Column="2"
+                                               VerticalAlignment="Center"
+                                               FontFamily="{DynamicResource FontNumber}"
+                                               FontSize="11.5"
+                                               Foreground="{Binding ChangeBrush}"
+                                               Text="{Binding ChangeText}"
+                                               TextAlignment="Right" />
+                                    <TextBlock Grid.Column="3"
+                                               VerticalAlignment="Center"
+                                               FontFamily="{DynamicResource FontNumber}"
+                                               FontSize="11.5"
+                                               Foreground="{Binding ProfitBrush}"
+                                               Text="{Binding ProfitText}"
+                                               TextAlignment="Right" />
+                                    <TextBlock Grid.Column="4"
+                                               VerticalAlignment="Center"
+                                               FontFamily="{DynamicResource FontNumber}"
+                                               FontSize="11.5"
+                                               Foreground="{Binding DeviationBrush}"
+                                               Text="{Binding DeviationText}"
+                                               TextAlignment="Right" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </StackPanel>
+
+            <!--  轮播模式：一次只显示一只  -->
+            <StackPanel x:Name="RollingPanel" Grid.Row="1" Margin="14,12,14,6" Spacing="8" IsVisible="False">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2">
+                        <TextBlock x:Name="RollingName"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BrushText}"
+                                   Text="—" />
+                        <TextBlock x:Name="RollingCode"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="—" />
+                    </StackPanel>
+                    <TextBlock x:Name="RollingPage"
+                               Grid.Column="1"
+                               VerticalAlignment="Bottom"
+                               FontFamily="{DynamicResource FontNumber}"
+                               FontSize="10.5"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               Text="1/1" />
+                </Grid>
+
+                <Grid ColumnDefinitions="*,*">
+                    <StackPanel Spacing="2">
+                        <TextBlock FontSize="10.5"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="现价 / 日涨幅" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock x:Name="RollingPrice"
+                                       FontFamily="{DynamicResource FontNumber}"
+                                       FontSize="24"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource BrushText}"
+                                       Text="—" />
+                            <TextBlock x:Name="RollingChange"
+                                       VerticalAlignment="Bottom"
+                                       FontFamily="{DynamicResource FontNumber}"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource BrushTextSecondary}"
+                                       Text="—" />
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" HorizontalAlignment="Right" Spacing="2">
+                        <TextBlock HorizontalAlignment="Right"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="浮动盈亏 / 偏离率" />
+                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                            <TextBlock x:Name="RollingProfit"
+                                       FontFamily="{DynamicResource FontNumber}"
+                                       FontSize="18"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource BrushText}"
+                                       Text="—" />
+                            <TextBlock x:Name="RollingDeviation"
+                                       VerticalAlignment="Bottom"
+                                       FontFamily="{DynamicResource FontNumber}"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource BrushTextSecondary}"
+                                       Text="—" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+
+            <!--  底部汇总  -->
+            <Border Grid.Row="2"
+                    Padding="12,8"
+                    Margin="10,2,10,10"
+                    Background="{DynamicResource BrushPanelSoft}"
+                    CornerRadius="10">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2">
+                        <TextBlock FontSize="10"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="总浮动盈亏" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock FontFamily="{DynamicResource FontNumber}"
+                                       FontSize="15"
+                                       FontWeight="Bold"
+                                       Foreground="{Binding TotalProfitBrush}"
+                                       Text="{Binding TotalProfitText}" />
+                            <TextBlock VerticalAlignment="Bottom"
+                                       FontFamily="{DynamicResource FontNumber}"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource BrushTextSecondary}"
+                                       Text="{Binding TotalDayText}" />
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" HorizontalAlignment="Right" Spacing="2">
+                        <TextBlock HorizontalAlignment="Right"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="{Binding SessionText}" />
+                        <TextBlock x:Name="StatusText"
+                                   HorizontalAlignment="Right"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="{Binding QuoteStatusText}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

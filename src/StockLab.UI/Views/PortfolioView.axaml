@@ -1,0 +1,571 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:StockLab.UI.ViewModels"
+             xmlns:controls="using:StockLab.UI.Controls"
+             x:Class="StockLab.UI.Views.PortfolioView"
+             x:DataType="vm:PortfolioViewModel"
+             d:DesignHeight="900"
+             d:DesignWidth="1500"
+             Background="Transparent"
+             FontFamily="{DynamicResource FontUI}"
+             mc:Ignorable="d">
+    <Design.DataContext>
+        <vm:PortfolioViewModel />
+    </Design.DataContext>
+
+    <Grid x:Name="Root" ColumnDefinitions="352,*">
+
+        <!--  ======================  左侧：持仓维护 / 偏离率 / 字段  ======================  -->
+        <Border x:Name="SidePanel"
+                Grid.Column="0"
+                Background="{DynamicResource BrushBgElevated}"
+                BorderBrush="{DynamicResource BrushBorderSoft}"
+                BorderThickness="0,0,1,0">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="18,16,16,28" Spacing="13">
+
+                    <!--  持仓维护  -->
+                    <Border Classes="Card">
+                        <StackPanel Spacing="11">
+                            <TextBlock Classes="SectionTitle" Text="持仓维护" />
+                            <StackPanel Spacing="7">
+                                <TextBlock Classes="FieldLabel" Text="股票 / ETF 代码" />
+                                <TextBox Text="{Binding EditSymbol}" Watermark="600519 或 sh600519" />
+                            </StackPanel>
+                            <Grid ColumnDefinitions="*,10,*">
+                                <StackPanel Spacing="7">
+                                    <TextBlock Classes="FieldLabel" Text="成本价" />
+                                    <NumericUpDown FormatString="0.000"
+                                                   Increment="0.1"
+                                                   Maximum="100000"
+                                                   Minimum="0.001"
+                                                   Value="{Binding EditCost}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="7">
+                                    <TextBlock Classes="FieldLabel" Text="数量" />
+                                    <NumericUpDown FormatString="#,##0"
+                                                   Increment="100"
+                                                   Maximum="100000000"
+                                                   Minimum="1"
+                                                   Value="{Binding EditShares}" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid ColumnDefinitions="*,10,*">
+                                <Button Height="38"
+                                        Classes="Primary"
+                                        Command="{Binding SaveHoldingCommand}"
+                                        Content="保存持仓" />
+                                <Button Grid.Column="2"
+                                        Height="38"
+                                        Classes="Ghost"
+                                        Command="{Binding RemoveHoldingCommand}"
+                                        Content="删除" />
+                            </Grid>
+                            <TextBlock Classes="FieldHint" Text="点击表格任意一行可载入其成本与数量，改完再点「保存持仓」。" />
+                            <StackPanel Spacing="6">
+                                <Button Height="28"
+                                        Padding="10,0"
+                                        HorizontalAlignment="Left"
+                                        Classes="Ghost"
+                                        Command="{Binding OpenSettingsFolderCommand}"
+                                        Content="打开配置目录"
+                                        FontSize="11" />
+                                <TextBlock Classes="FieldHint"
+                                           Text="{Binding SettingsPathText}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!--  偏离率参数  -->
+                    <Border Classes="Card">
+                        <StackPanel Spacing="11">
+                            <TextBlock Classes="SectionTitle" Text="偏离率参数" />
+                            <StackPanel Spacing="7">
+                                <TextBlock Classes="FieldLabel" Text="均线周期（日）" />
+                                <NumericUpDown FormatString="0"
+                                               Increment="1"
+                                               Maximum="250"
+                                               Minimum="2"
+                                               Value="{Binding MaPeriodValue}" />
+                            </StackPanel>
+                            <Grid ColumnDefinitions="*,10,*">
+                                <StackPanel Spacing="7">
+                                    <TextBlock Classes="FieldLabel" Text="买入（≤）" />
+                                    <NumericUpDown FormatString="0.0'%'"
+                                                   Increment="0.5"
+                                                   Maximum="-0.1"
+                                                   Minimum="-50"
+                                                   Value="{Binding BuyDeviationValue}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="7">
+                                    <TextBlock Classes="FieldLabel" Text="卖出（≥）" />
+                                    <NumericUpDown FormatString="0.0'%'"
+                                                   Increment="0.5"
+                                                   Maximum="50"
+                                                   Minimum="0.1"
+                                                   Value="{Binding SellDeviationValue}" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Classes="FieldHint" Text="偏离率 =（现价 - 均线）/ 均线 × 100；触碰阈值即在「信号」列标出买入区 / 卖出区。" />
+                        </StackPanel>
+                    </Border>
+
+                    <!--  显示字段  -->
+                    <Border Classes="Card">
+                        <StackPanel Spacing="10">
+                            <Grid ColumnDefinitions="*,Auto,Auto">
+                                <TextBlock Classes="SectionTitle" Text="显示字段" VerticalAlignment="Center" />
+                                <Button Grid.Column="1"
+                                        Classes="Chip"
+                                        Command="{Binding ShowAllColumnsCommand}"
+                                        Content="全部" />
+                                <Button Grid.Column="2"
+                                        Classes="Chip"
+                                        Command="{Binding ResetColumnsCommand}"
+                                        Content="默认" />
+                            </Grid>
+                            <ItemsControl ItemsSource="{Binding ColumnGroups}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ColumnGroup">
+                                        <StackPanel Margin="0,0,0,6" Spacing="6">
+                                            <TextBlock FontSize="10.5"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
+                                                       Text="{Binding Title}" />
+                                            <ItemsControl ItemsSource="{Binding Columns}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:PortfolioColumn">
+                                                        <ToggleButton Classes="Chip"
+                                                                      Content="{Binding Title}"
+                                                                      IsChecked="{Binding IsVisible, Mode=TwoWay}"
+                                                                      ToolTip.Tip="{Binding Hint}" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Classes="FieldHint" Text="勾选即显示，取消即隐藏；显示状态会随配置一起保存。" />
+                        </StackPanel>
+                    </Border>
+
+                    <!--  行情  -->
+                    <Border Classes="Card">
+                        <StackPanel Spacing="10">
+                            <TextBlock Classes="SectionTitle" Text="行情" />
+                            <Button Classes="Primary"
+                                    Command="{Binding RefreshCommand}"
+                                    Content="刷新行情" />
+                            <Button Classes="Ghost"
+                                    Command="{Binding ReloadConfigCommand}"
+                                    Content="重新读取配置"
+                                    ToolTip.Tip="手工改过 Settings\settings.json 后，点这里立即生效" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock VerticalAlignment="Center"
+                                           FontSize="10.5"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           Text="数据源" />
+                                <TextBlock VerticalAlignment="Center"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource BrushTextSecondary}"
+                                           Text="{Binding SourceText}" />
+                            </StackPanel>
+                            <TextBlock Classes="FieldHint" Text="{Binding LastUpdatedText}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <!--  ======================  右侧：持仓快捷条 + KPI + 持仓表  ======================  -->
+        <Grid x:Name="RightHost" Grid.Column="1" RowDefinitions="Auto,*">
+
+            <!--  吸顶便捷条：滚动到哪里都能一键换股  -->
+            <Border x:Name="ChipStrip"
+                    Padding="20,8"
+                    Background="{DynamicResource BrushBgElevated}"
+                    BorderBrush="{DynamicResource BrushBorderSoft}"
+                    BorderThickness="0,0,0,1">
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Margin="0,0,4,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="快捷切换" />
+                        <ItemsControl ItemsSource="{Binding Rows}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:HoldingRow">
+                                    <Button Classes="RowChip"
+                                            Classes.active="{Binding IsSelected}"
+                                            Click="OnRowChipClick"
+                                            Tag="{Binding}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBlock FontSize="11.5"
+                                                       Foreground="{DynamicResource BrushText}"
+                                                       Text="{Binding Name}" />
+                                            <TextBlock FontFamily="{DynamicResource FontNumber}"
+                                                       FontSize="11.5"
+                                                       Foreground="{DynamicResource BrushTextSecondary}"
+                                                       Text="{Binding PriceText}" />
+                                            <TextBlock FontFamily="{DynamicResource FontNumber}"
+                                                       FontSize="11.5"
+                                                       Foreground="{Binding ChangeBrush}"
+                                                       Text="{Binding ChangeText}" />
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <ScrollViewer x:Name="ContentScroll"
+                          Grid.Row="1"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="20,16,22,30" Spacing="13">
+
+                <!--  标题区  -->
+                <Border Padding="18,16" Classes="Card">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Spacing="8">
+                            <TextBlock FontSize="22"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource BrushText}"
+                                       Text="持仓总览" />
+                            <TextBlock FontSize="12"
+                                       Foreground="{DynamicResource BrushTextSecondary}"
+                                       Text="{Binding SummaryText}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Ellipse Width="7"
+                                         Height="7"
+                                         VerticalAlignment="Center"
+                                         Fill="{Binding StatusBrush}" />
+                                <TextBlock FontSize="11"
+                                           Foreground="{DynamicResource BrushTextSecondary}"
+                                           Text="{Binding StatusText}" />
+                                <TextBlock VerticalAlignment="Center"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           Text="{Binding QuoteStatusText}" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1"
+                                    VerticalAlignment="Top"
+                                    HorizontalAlignment="Right"
+                                    Spacing="5">
+                            <Border HorizontalAlignment="Right"
+                                    Background="{DynamicResource BrushPanelSoft}"
+                                    CornerRadius="8"
+                                    Padding="10,5">
+                                <TextBlock FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource BrushAccent}"
+                                           Text="{Binding SourceText}" />
+                            </Border>
+                            <TextBlock HorizontalAlignment="Right"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       Text="{Binding LastUpdatedText}" />
+                            <StackPanel HorizontalAlignment="Right"
+                                        Margin="0,4,0,0"
+                                        Orientation="Horizontal"
+                                        Spacing="6">
+                                <Button Height="28"
+                                        Padding="12,0"
+                                        Classes="Ghost"
+                                        Command="{Binding ToggleMonitorCommand}"
+                                        Content="{Binding MonitorButtonText}"
+                                        FontSize="11"
+                                        HorizontalContentAlignment="Center"
+                                        VerticalContentAlignment="Center" />
+
+                                <Button Height="28"
+                                        Padding="12,0"
+                                        Classes="Ghost"
+                                        Click="OnScreenClick"
+                                        Content="大屏"
+                                        FontSize="11"
+                                        HorizontalContentAlignment="Center"
+                                        VerticalContentAlignment="Center"
+                                        ToolTip.Tip="全屏大屏监测（桌面端）" />
+                                <Button Height="28"
+                                        Padding="12,0"
+                                        Classes="Ghost"
+                                        Click="OnFloatingClick"
+                                        Content="浮窗"
+                                        FontSize="11"
+                                        HorizontalContentAlignment="Center"
+                                        VerticalContentAlignment="Center"
+                                        ToolTip.Tip="置顶浮窗监测（桌面端）" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!--  KPI  -->
+                <ItemsControl ItemsSource="{Binding Stats}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:StatItem">
+                            <Border Classes="Kpi">
+                                <StackPanel Spacing="7">
+                                    <StackPanel Orientation="Horizontal" Spacing="7">
+                                        <Border Width="3"
+                                                Height="12"
+                                                VerticalAlignment="Center"
+                                                Background="{Binding AccentBrush}"
+                                                CornerRadius="2" />
+                                        <TextBlock Classes="KpiLabel" Text="{Binding Label}" />
+                                    </StackPanel>
+                                    <TextBlock Classes="KpiValue"
+                                               Foreground="{Binding ValueBrush}"
+                                               Text="{Binding Value}" />
+                                    <TextBlock Classes="KpiSub" Text="{Binding Sub}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!--  持仓明细  -->
+                <Border Classes="Card">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Classes="CardTitle" Text="持仓明细" />
+                                <TextBlock VerticalAlignment="Center"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           Text="盈亏 = 上月前累计 + 本月浮动（本月以上月最后一个交易日收盘为基准）· 点击行可载入左侧编辑" />
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Classes="Ghost"
+                                    Command="{Binding RefreshCommand}"
+                                    Content="刷新" />
+                        </Grid>
+
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel Spacing="2">
+
+                                <!--  表头  -->
+                                <StackPanel Margin="18,0,0,0" Orientation="Horizontal" Spacing="8">
+                                    <ItemsControl ItemsSource="{Binding VisibleColumns}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="8" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:PortfolioColumn">
+                                                <TextBlock Width="{Binding Width}"
+                                                           FontSize="10.5"
+                                                           Foreground="{DynamicResource BrushTextMuted}"
+                                                           Text="{Binding Title}"
+                                                           TextAlignment="{Binding Alignment}"
+                                                           ToolTip.Tip="{Binding Hint}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                                <Border Height="1" Background="{DynamicResource BrushBorderSoft}" />
+
+                                <!--  数据行  -->
+                                <ItemsControl ItemsSource="{Binding Rows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:HoldingRow">
+                                            <Button Classes="Row"
+                                                    Click="OnRowClick"
+                                                    Tag="{Binding}">
+                                                <Border Padding="10,6"
+                                                        Background="{Binding RowBrush}"
+                                                        CornerRadius="8">
+                                                    <ItemsControl ItemsSource="{Binding Cells}">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <StackPanel Orientation="Horizontal" Spacing="8" />
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="vm:PortfolioCell">
+                                                                <TextBlock Width="{Binding Width}"
+                                                                           VerticalAlignment="Center"
+                                                                           FontFamily="{DynamicResource FontNumber}"
+                                                                           FontSize="11.5"
+                                                                           Foreground="{Binding Brush}"
+                                                                           Text="{Binding Text}"
+                                                                           TextAlignment="{Binding Alignment}" />
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </Border>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <!--  合计行  -->
+                                <Border Height="1" Background="{DynamicResource BrushBorderSoft}" Margin="0,2" />
+                                <Border Padding="18,6" Background="{DynamicResource BrushPanelSoft}" CornerRadius="8">
+                                    <ItemsControl ItemsSource="{Binding TotalCells}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="8" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:PortfolioCell">
+                                                <TextBlock Width="{Binding Width}"
+                                                           VerticalAlignment="Center"
+                                                           FontFamily="{DynamicResource FontNumber}"
+                                                           FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{Binding Brush}"
+                                                           Text="{Binding Text}"
+                                                           TextAlignment="{Binding Alignment}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <TextBlock FontSize="11.5"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   IsVisible="{Binding !HasRows}"
+                                   Text="{Binding EmptyHint}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <!--  持仓详情：K 线 + 多条均线 + 成交量 + 主力资金  -->
+                <Border Classes="Card">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Spacing="3">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <TextBlock Classes="CardTitle" Text="{Binding DetailTitle}" />
+                                    <Border VerticalAlignment="Center"
+                                            Background="{DynamicResource BrushPanelSoft}"
+                                            CornerRadius="6"
+                                            Padding="6,1">
+                                        <TextBlock FontSize="9.5"
+                                                   Foreground="{DynamicResource BrushTextMuted}"
+                                                   Text="K 线 · 均线 · 量能 · 资金" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Classes="FieldHint" Text="{Binding DetailSubtitle}" />
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Classes="Ghost"
+                                    Command="{Binding RefreshDetailCommand}"
+                                    Content="刷新详情" />
+                        </Grid>
+
+                        <!--  区间与均线  -->
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <ItemsControl ItemsSource="{Binding RangeOptions}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" Spacing="6" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:RangeOption">
+                                        <Button Classes="Chip"
+                                                Classes.active="{Binding IsActive}"
+                                                Click="OnRangeClick"
+                                                Content="{Binding Label}"
+                                                Tag="{Binding}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                                <TextBlock VerticalAlignment="Center"
+                                           FontSize="10.5"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           Text="均线" />
+                                <ItemsControl ItemsSource="{Binding MaOptions}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" Spacing="6" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:MaOption">
+                                            <ToggleButton Classes="Chip"
+                                                          Click="OnMaClick"
+                                                          Content="{Binding Label}"
+                                                          IsChecked="{Binding IsOn}"
+                                                          Tag="{Binding}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Grid>
+
+                        <ItemsControl ItemsSource="{Binding FlowStats}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:StatItem">
+                                    <Border Margin="0,0,8,4"
+                                            Padding="9,4"
+                                            Background="{DynamicResource BrushPanelSoft}"
+                                            CornerRadius="8">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBlock FontSize="10.5"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
+                                                       Text="{Binding Label}" />
+                                            <TextBlock FontFamily="{DynamicResource FontNumber}"
+                                                       FontSize="11.5"
+                                                       FontWeight="SemiBold"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{Binding ValueBrush}"
+                                                       Text="{Binding Value}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <controls:ChartView Height="240" Model="{Binding DetailChart}" />
+                        <controls:VolumeView Height="60" Bars="{Binding DetailVolume}" />
+
+
+                        <TextBlock Classes="FieldHint" Text="{Binding DetailStatusText}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Margin="4,2,4,0"
+                           FontSize="10.5"
+                           Foreground="{DynamicResource BrushTextMuted}"
+                           Text="成本与数量由你手工录入，市值与收益按最新收盘价计算，仅供研究参考。" />
+            </StackPanel>
+        </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

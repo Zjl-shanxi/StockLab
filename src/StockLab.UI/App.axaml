@@ -1,0 +1,100 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="StockLab.UI.App"
+             RequestedThemeVariant="Dark">
+
+    <!--
+      设计令牌放在 Application.Resources 里：切换主题时替换 MergedDictionaries[0]，
+      Avalonia 会发出资源变更通知，已绑定 DynamicResource 的控件立即重绘。
+    -->
+    <Application.Resources>
+        <ResourceDictionary>
+
+        <Color x:Key="AccentColor">#4C8DFF</Color>
+        <Color x:Key="AccentColorDark">#3A6FD8</Color>
+        <Color x:Key="SystemAccentColor">#4C8DFF</Color>
+        <Color x:Key="SystemAccentColorLight1">#6EA3FF</Color>
+        <Color x:Key="SystemAccentColorLight2">#8FB8FF</Color>
+        <Color x:Key="SystemAccentColorLight3">#B3CDFF</Color>
+        <Color x:Key="SystemAccentColorDark1">#3A6FD8</Color>
+        <Color x:Key="SystemAccentColorDark2">#2C57AC</Color>
+        <Color x:Key="SystemAccentColorDark3">#1E3D7C</Color>
+
+        <SolidColorBrush x:Key="BrushBg" Color="#080B11" />
+        <SolidColorBrush x:Key="BrushBgElevated" Color="#0B0F17" />
+        <SolidColorBrush x:Key="BrushPanel" Color="#111621" />
+        <SolidColorBrush x:Key="BrushPanelSoft" Color="#161C28" />
+        <SolidColorBrush x:Key="BrushBorder" Color="#232C3B" />
+        <SolidColorBrush x:Key="BrushBorderSoft" Color="#1A2230" />
+        <SolidColorBrush x:Key="BrushText" Color="#E9EEF8" />
+        <SolidColorBrush x:Key="BrushTextSecondary" Color="#97A4BA" />
+        <SolidColorBrush x:Key="BrushTextMuted" Color="#63708A" />
+        <SolidColorBrush x:Key="BrushAccent" Color="#4C8DFF" />
+        <SolidColorBrush x:Key="BrushAccentSoft" Color="#16233A" />
+        <SolidColorBrush x:Key="BrushUp" Color="#FF5C6C" />
+        <SolidColorBrush x:Key="BrushDown" Color="#2BD9A0" />
+        <SolidColorBrush x:Key="BrushWarn" Color="#F5A524" />
+        <SolidColorBrush x:Key="BrushViolet" Color="#9B6BFF" />
+
+        <LinearGradientBrush x:Key="BrushAccentGradient" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Offset="0" Color="#5A97FF" />
+            <GradientStop Offset="1" Color="#3B6BE0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="BrushAccentGradientHover" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Offset="0" Color="#7AAEFF" />
+            <GradientStop Offset="1" Color="#4C7DF0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="BrushWindowBackdrop" StartPoint="0%,0%" EndPoint="60%,100%">
+            <GradientStop Offset="0" Color="#0C121C" />
+            <GradientStop Offset="0.55" Color="#090D14" />
+            <GradientStop Offset="1" Color="#070A10" />
+        </LinearGradientBrush>
+
+        <FontFamily x:Key="FontUI">Microsoft YaHei UI, PingFang SC, Noto Sans CJK SC, Segoe UI, sans-serif</FontFamily>
+        <FontFamily x:Key="FontNumber">Bahnschrift, Segoe UI, Microsoft YaHei UI, sans-serif</FontFamily>
+
+        <CornerRadius x:Key="ControlCornerRadius">10</CornerRadius>
+        <CornerRadius x:Key="OverlayCornerRadius">12</CornerRadius>
+
+        <!-- Fluent 主题基础资源覆盖，让输入类控件与深色面板统一 -->
+        <SolidColorBrush x:Key="TextControlBackground" Color="#0D121B" />
+        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#111824" />
+        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#0F1622" />
+        <SolidColorBrush x:Key="TextControlBorderBrush" Color="#243043" />
+        <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#2E3C54" />
+        <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#4C8DFF" />
+        <SolidColorBrush x:Key="TextControlForeground" Color="#E9EEF8" />
+        <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#E9EEF8" />
+        <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#5A6680" />
+        <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#6A7690" />
+        <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#6A7690" />
+        <SolidColorBrush x:Key="ComboBoxBackground" Color="#0D121B" />
+        <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#111824" />
+        <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#131B27" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#243043" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#2E3C54" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#4C8DFF" />
+        <SolidColorBrush x:Key="ComboBoxForeground" Color="#E9EEF8" />
+        <SolidColorBrush x:Key="ComboBoxForegroundPointerOver" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxForegroundPressed" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#141A25" />
+        <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#2A3446" />
+        <SolidColorBrush x:Key="ButtonBackground" Color="#1A2230" />
+        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#222C3D" />
+        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#2A3648" />
+        <SolidColorBrush x:Key="ButtonForeground" Color="#E9EEF8" />
+        <SolidColorBrush x:Key="ButtonBorderBrush" Color="#2A3446" />
+        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#37455C" />
+        <SolidColorBrush x:Key="ToolTipBackground" Color="#141A25" />
+        <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#2A3446" />
+        <SolidColorBrush x:Key="ToolTipForeground" Color="#E9EEF8" />
+    
+        </ResourceDictionary>
+    </Application.Resources>
+
+    <Application.Styles>
+        <FluentTheme />
+        <StyleInclude Source="avares://StockLab.UI/Styles/Theme.axaml" />
+    </Application.Styles>
+</Application>

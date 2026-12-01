@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-browser</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>StockLab.Browser</RootNamespace>
+    <AssemblyName>StockLab.Browser</AssemblyName>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <Description>Web(WASM) 宿主，浏览器直接运行同一套回测界面。</Description>
+    <!--
+      不启用 Emscripten 原生构建：Avalonia 用解释器模式即可运行，
+      这样可以免去 wasm-tools 的完整原生工具链依赖，本地构建更快。
+    -->
+    <WasmBuildNative>false</WasmBuildNative>
+    <WasmEnableSIMD>false</WasmEnableSIMD>
+    <!-- 浏览器发布必须是自包含 + 裁剪，否则 ILLink 会拒绝执行 -->
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>true</PublishTrimmed>
+
+    <!-- 运行时与 Avalonia 的 JS 资源统一放在 _framework 下，index.html 保持在站点根目录 -->
+    <WasmRuntimeAssetsLocation>_framework</WasmRuntimeAssetsLocation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Browser" Version="$(AvaloniaVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\StockLab.UI\StockLab.UI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 站点静态文件（index.html / main.js / app.css）随构建与发布一起输出 -->
+    <Content Include="wwwroot\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <TargetPath>%(Filename)%(Extension)</TargetPath>
+    </Content>
+
+    <!-- Avalonia 浏览器互操作模块，需与托管程序集同级 -->
+    <Content Include="$(NuGetPackageRoot)avalonia.browser\$(AvaloniaVersion)\staticwebassets\*.js">
+      <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <TargetPath>%(Filename)%(Extension)</TargetPath>
+    </Content>
+  </ItemGroup>
+
+</Project>
