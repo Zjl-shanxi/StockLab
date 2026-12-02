@@ -57,6 +57,10 @@ public class PortfolioViewModel : ViewModelBase
 
     private readonly Dictionary<string, BarSeries> _series = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly Dictionary<string, BarSeries> _riskBenchmark = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool _riskBusy;
+
     private readonly RealtimeQuoteService _realtime = new();
 
     private readonly DispatcherTimer _monitorTimer;
@@ -948,6 +952,7 @@ public class PortfolioViewModel : ViewModelBase
         OnPropertyChanged(nameof(TotalProfitText), nameof(TotalDayText), nameof(TotalProfitBrush));
 
         BuildRows(snapshot);
+        _ = UpdateRiskAsync();
         BuildTotals(snapshot);
     }
 
@@ -1026,6 +1031,101 @@ public class PortfolioViewModel : ViewModelBase
     ///     重建持仓表：行对象按代码缓存复用，只更新文案与颜色。
     ///     （盘中每秒刷新时不再销毁 / 重建控件，避免卡顿与闪烁）
     /// </summary>
+    /// <summary>风险指标（基于当前持仓份额 + 近 250 个交易日的收盘价反推，无需成交台账）。</summary>
+    public ObservableCollection<StatItem> RiskItems { get; } = new();
+
+    /// <summary>风险指标说明。</summary>
+    public string RiskCaption { get; private set; } = "基于近 250 个交易日与当前持仓份额测算";
+
+    private async Task UpdateRiskAsync()
+    {
+        if (_riskBusy || _series.Count == 0 || _holdings.Count == 0)
+        {
+            return;
+        }
+
+        _riskBusy = true;
+        try
+        {
+            var inputs = new List<(double Shares, BarSeries Series)>();
+            foreach (var holding in _holdings)
+            {
+                if (SymbolParser.TryParse(holding.Symbol, out var info, out _)
+                    && _series.TryGetValue(info.TencentId, out var series))
+                {
+                    inputs.Add((holding.Shares, series));
+                }
+            }
+
+            // 基准：沪深300（取不到就不算 Beta）
+            BarSeries? benchmark = null;
+            try
+            {
+                var indexSymbol = SymbolParser.TryParse("sh000300", out var bench, out _) ? bench : null;
+                if (indexSymbol is not null)
+                {
+                    if (!_riskBenchmark.TryGetValue(indexSymbol.TencentId, out benchmark))
+                    {
+                        benchmark = await _service.LoadSeriesAsync(indexSymbol).ConfigureAwait(true);
+                        if (benchmark is not null)
+                        {
+                            _riskBenchmark[indexSymbol.TencentId] = benchmark;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("加载基准指数失败", ex);
+            }
+
+            var metrics = PortfolioRiskCalculator.Compute(inputs, benchmark);
+            if (metrics is null)
+            {
+                RiskItems.Clear();
+                RiskCaption = "历史数据不足，无法测算风险指标";
+                return;
+            }
+
+            var rows = new (string Label, string Value, string Sub, IBrush Brush)[]
+            {
+                ("区间收益", Format.Percent(metrics.PeriodReturn), $"{metrics.From:MM-dd} → {metrics.To:MM-dd} · {metrics.SampleDays} 个交易日", Palette.Tone(metrics.PeriodReturn)),
+                ("年化收益", Format.Percent(metrics.AnnualReturn), "按 250 交易日折算", Palette.Tone(metrics.AnnualReturn)),
+                ("年化波动", Format.Percent(metrics.AnnualVolatility), "日收益标准差 × √250", Palette.Warn),
+                ("最大回撤", Format.Percent(metrics.MaxDrawdown), "窗口内峰值到谷底", Palette.Down),
+                ("夏普比率", metrics.Sharpe.ToString("0.00"), $"无风险利率 {PortfolioRiskCalculator.RiskFreeRate:P0}", Palette.Tone(metrics.Sharpe)),
+                ("Beta / 相关", $"{metrics.Beta:0.00} / {metrics.Correlation:0.00}", "相对沪深300", Palette.Violet),
+            };
+
+            if (RiskItems.Count != rows.Length)
+            {
+                RiskItems.Clear();
+                foreach (var _ in rows)
+                {
+                    RiskItems.Add(new StatItem());
+                }
+            }
+
+            for (var i = 0; i < rows.Length; i++)
+            {
+                RiskItems[i].Label = rows[i].Label;
+                RiskItems[i].Value = rows[i].Value;
+                RiskItems[i].Sub = rows[i].Sub;
+                RiskItems[i].ValueBrush = rows[i].Brush;
+                RiskItems[i].AccentBrush = rows[i].Brush;
+            }
+
+            RiskCaption = $"基于 {metrics.From:yyyy-MM-dd} → {metrics.To:yyyy-MM-dd} 的 {metrics.SampleDays} 个交易日、当前持仓份额测算";
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("计算风险指标失败", ex);
+        }
+        finally
+        {
+            _riskBusy = false;
+        }
+    }
     private void BuildRows(PortfolioSnapshot snapshot)
     {
         var layoutKey = string.Join("|", VisibleColumns.Select(c => c.Key));

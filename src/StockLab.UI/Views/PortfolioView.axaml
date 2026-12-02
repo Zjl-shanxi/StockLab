@@ -467,7 +467,52 @@
                 </Border>
 
                 <!--  持仓详情：K 线 + 多条均线 + 成交量 + 主力资金  -->
+                                <!--  风险指标（基于当前持仓与历史收盘价推算，不需要成交台账）  -->
                 <Border Classes="Card">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock Classes="CardTitle" Text="风险指标" />
+                            <TextBlock Grid.Column="1"
+                                       Margin="10,0,0,0"
+                                       VerticalAlignment="Center"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       Text="{Binding RiskCaption}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding RiskItems}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:StatItem">
+                                    <Border Margin="0,0,10,8"
+                                            Padding="12,8"
+                                            MinWidth="158"
+                                            Background="{DynamicResource BrushPanelSoft}"
+                                            CornerRadius="10">
+                                        <StackPanel Spacing="3">
+                                            <TextBlock FontSize="10.5"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
+                                                       Text="{Binding Label}" />
+                                            <TextBlock FontFamily="{DynamicResource FontNumber}"
+                                                       FontSize="17"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{Binding ValueBrush}"
+                                                       Text="{Binding Value}" />
+                                            <TextBlock FontSize="9.5"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
+                                                       Text="{Binding Sub}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+<Border Classes="Card">
                     <StackPanel Spacing="10">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel Spacing="3">
@@ -484,10 +529,20 @@
                                 </StackPanel>
                                 <TextBlock Classes="FieldHint" Text="{Binding DetailSubtitle}" />
                             </StackPanel>
-                            <Button Grid.Column="1"
-                                    Classes="Ghost"
-                                    Command="{Binding RefreshDetailCommand}"
-                                    Content="刷新详情" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                <Button Height="26"
+                                        Padding="10,0"
+                                        Classes="Ghost"
+                                        Click="OnResetChartViewClick"
+                                        Content="复位视图"
+                                        FontSize="11"
+                                        HorizontalContentAlignment="Center"
+                                        VerticalContentAlignment="Center"
+                                        ToolTip.Tip="滚轮缩放 · 按住拖动平移 · 双击复位" />
+                                <Button Classes="Ghost"
+                                        Command="{Binding RefreshDetailCommand}"
+                                        Content="刷新详情" />
+                            </StackPanel>
                         </Grid>
 
                         <!--  区间与均线  -->
@@ -561,7 +616,7 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <controls:ChartView Height="240" Model="{Binding DetailChart}" />
+                        <controls:ChartView x:Name="DetailChartView" Height="240" Model="{Binding DetailChart}" />
                         <controls:VolumeView Height="60" Bars="{Binding DetailVolume}" />
 
 

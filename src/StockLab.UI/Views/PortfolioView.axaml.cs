@@ -132,7 +132,7 @@ public partial class PortfolioView : UserControl
 
     private static readonly string[] LeftCardIds = { "edit", "deviation", "fields", "quote" };
 
-    private static readonly string[] RightCardIds = { "header", "kpi", "table", "detail" };
+    private static readonly string[] RightCardIds = { "header", "kpi", "table", "risk", "detail" };
 
     private List<Control>? _leftCards;
 
@@ -200,4 +200,7 @@ public partial class PortfolioView : UserControl
             host.Children.Add(card);
         }
     }
+
+    /// <summary>复位 K 线的缩放与平移。</summary>
+    private void OnResetChartViewClick(object? sender, RoutedEventArgs e) => DetailChartView.ResetView();
 }

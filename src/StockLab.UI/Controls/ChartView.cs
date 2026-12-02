@@ -11,6 +11,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using StockLab.UI.Common;
 
 namespace StockLab.UI.Controls;
 
@@ -39,6 +40,12 @@ public class ChartView : Control
 
     private static readonly IBrush AxisBrush = new SolidColorBrush(Color.Parse("#7D8AA0"));
 
+    private static readonly IBrush LegendTextBrush = Palette.Secondary;
+
+    private static readonly IBrush LegendPanelBrush = new SolidColorBrush(Color.Parse("#0F1622"), 0.85);
+
+    private static readonly IBrush LegendMutedBrush = Palette.Muted;
+
     private static readonly IBrush TooltipBackground = new SolidColorBrush(Color.Parse("#131924"), 0.97);
 
     private static readonly IBrush TooltipBorder = new SolidColorBrush(Color.Parse("#2C3646"));
@@ -49,6 +56,23 @@ public class ChartView : Control
 
     /// <summary>绘制步长：点数远多于像素时抽样，避免每次重绘遍历全部点。</summary>
     private int _stride = 1;
+
+    // ===== 缩放 / 平移 =====
+    private int _zoomBars;            // 0 表示显示全部
+
+    private int _panBars;             // 距最右侧的偏移（根）
+
+    private int _viewStart;           // 当前可见区间起点（含）
+
+    private int _viewEnd;             // 当前可见区间终点（不含）
+
+    private bool _dragging;
+
+    private double _dragStartX;
+
+    private int _dragStartPan;
+
+    private int ViewCount => Math.Max(1, _viewEnd - _viewStart);
 
     private int _count;
 
@@ -68,6 +92,7 @@ public class ChartView : Control
     public ChartView()
     {
         ClipToBounds = true;
+        DoubleTapped += OnDoubleTapped;
     }
 
     /// <summary>图表模型。</summary>
@@ -112,10 +137,15 @@ public class ChartView : Control
             Math.Max(2d, bounds.Width - LeftPad - RightPad),
             Math.Max(2d, bounds.Height - TopPad - BottomPad));
 
-        // 每 3 像素最多画一个点：1500px 宽、1000 根 K 线时也只画 ~500 个
-        _stride = Math.Max(1, _count / Math.Max(1, (int)(_plot.Width / 3d)));
+        // 可见区间：缩放 / 平移后只渲染这一段
+        var visible = _zoomBars <= 0 ? _count : Math.Clamp(_zoomBars, Math.Min(12, _count), _count);
+        _viewEnd = Math.Max(visible, _count - Math.Clamp(_panBars, 0, Math.Max(0, _count - visible)));
+        _viewStart = Math.Max(0, _viewEnd - visible);
 
-        var (rawMin, rawMax) = ComputeRange(model);
+        // 每 3 像素最多画一个点
+        _stride = Math.Max(1, ViewCount / Math.Max(1, (int)(_plot.Width / 3d)));
+
+        var (rawMin, rawMax) = ComputeRange(model, _viewStart, _viewEnd);
         var (step, lo, hi) = NiceRange(rawMin, rawMax, 5);
         _min = lo;
         _max = hi;
@@ -127,6 +157,7 @@ public class ChartView : Control
         DrawSeries(context, model);
         DrawMarkers(context, model);
         DrawXLabels(context, model);
+        DrawLegend(context, model);
         DrawHover(context, model);
     }
 
@@ -135,6 +166,18 @@ public class ChartView : Control
     {
         base.OnPointerMoved(e);
         var position = e.GetPosition(this);
+            // 拖动平移：按像素差换算成根数
+            if (_dragging && _count > 0 && _plot.Width > 1)
+            {
+                var slot = _plot.Width / ViewCount;
+                var maxPan = Math.Max(0, _count - ViewCount);
+                var moved = (int)Math.Round((_dragStartX - position.X) / Math.Max(1e-6, slot));
+                _panBars = Math.Clamp(_dragStartPan + moved, 0, maxPan);
+                _hoverIndex = null;
+                InvalidateVisual();
+                return;
+            }
+
         var index = HitTestIndex(position);
         _hoverPoint = position;
 
@@ -160,6 +203,128 @@ public class ChartView : Control
         }
     }
 
+    // ==================== 缩放 / 平移交互 ====================
+
+    /// <summary>复位到「显示全部」。</summary>
+    public void ResetView()
+    {
+        _zoomBars = 0;
+        _panBars = 0;
+        InvalidateVisual();
+    }
+
+    /// <summary>当前可见的 K 线根数（0 表示全部）。</summary>
+    public int VisibleBars => _zoomBars <= 0 ? _count : Math.Min(_zoomBars, _count);
+
+    /// <inheritdoc />
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+
+        if (_count <= 0)
+        {
+            return;
+        }
+
+        var position = e.GetPosition(this);
+        var anchor = HitTestIndex(position) ?? (_viewEnd - 1);
+        var ratio = ViewCount <= 1 ? 0.5d : (anchor - _viewStart) / (double)(ViewCount - 1);
+
+        var current = _zoomBars <= 0 ? _count : _zoomBars;
+        var factor = e.Delta.Y > 0 ? 0.82d : 1.22d;
+        var next = (int)Math.Round(current * factor);
+        var floor = Math.Min(12, _count);
+        next = Math.Clamp(next, floor, _count);
+
+        _zoomBars = next >= _count ? 0 : next;
+
+        // 让鼠标位置下的那根 K 线保持在原处
+        var visible = _zoomBars <= 0 ? _count : _zoomBars;
+        var start = (int)Math.Round(anchor - ratio * (visible - 1));
+        start = Math.Clamp(start, 0, Math.Max(0, _count - visible));
+        _panBars = Math.Max(0, _count - (start + visible));
+
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    /// <inheritdoc />
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+
+        _hoverPoint = e.GetPosition(this);
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        _dragging = true;
+        _dragStartX = _hoverPoint.X;
+        _dragStartPan = _panBars;
+        e.Pointer.Capture(this);
+    }
+
+    /// <inheritdoc />
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        _dragging = false;
+        e.Pointer.Capture(null);
+    }
+
+    /// <summary>双击复位。</summary>
+    private void OnDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        ResetView();
+        e.Handled = true;
+    }
+
+    /// <summary>顶部图例：颜色 + 名称 + 当前（或悬停）数值，比原来只写 MA5/MA10 清楚。</summary>
+    private void DrawLegend(DrawingContext context, ChartModel model)
+    {
+        if (model.Series.Count == 0)
+        {
+            return;
+        }
+
+        var index = _hoverIndex ?? (_viewEnd - 1);
+        var entries = new List<(string Name, string Value, Color Color)>();
+
+        foreach (var series in model.Series)
+        {
+            var value = index >= 0 && index < series.Values.Length && series.Values[index] is { } raw
+                ? FormatValue(raw)
+                : "—";
+            entries.Add((series.Name, value, series.Color));
+        }
+
+        var texts = new List<(FormattedText Text, Color Color)>();
+        foreach (var entry in entries)
+        {
+            texts.Add((Text($"{entry.Name} {entry.Value}", 11.5d, LegendTextBrush), entry.Color));
+        }
+
+        var width = texts.Max(t => t.Text.Width) + 20d;
+        var height = texts.Count * 16.5d + 8d;
+        var origin = new Point(_plot.X + 6d, _plot.Y + 4d);
+
+        context.FillRectangle(LegendPanelBrush, new Rect(origin.X, origin.Y, width, height));
+
+        var y = origin.Y + 4d;
+        foreach (var (text, color) in texts)
+        {
+            context.FillRectangle(new SolidColorBrush(color), new Rect(origin.X + 6d, y + 3.5d, 8d, 3d));
+            context.DrawText(text, new Point(origin.X + 18d, y));
+            y += 16.5d;
+        }
+
+        if (_zoomBars > 0)
+        {
+            var hint = Text($"显示 {VisibleBars} 根 · 滚轮缩放 · 拖动平移 · 双击复位", 10d, LegendMutedBrush);
+            context.DrawText(hint, new Point(_plot.Right - hint.Width - 2d, _plot.Y + 4d));
+        }
+    }
     private int? HitTestIndex(Point position)
     {
         if (_count <= 0 || _plot.Width <= 1)
@@ -173,11 +338,11 @@ public class ChartView : Control
         }
 
         var ratio = (position.X - _plot.X) / _plot.Width;
-        var index = (int)Math.Floor(ratio * _count);
-        return Math.Clamp(index, 0, _count - 1);
+        var index = _viewStart + (int)Math.Floor(ratio * ViewCount);
+        return Math.Clamp(index, _viewStart, Math.Max(_viewStart, _viewEnd - 1));
     }
 
-    private double X(int index) => _count <= 0 ? _plot.X : _plot.X + (index + 0.5d) * _plot.Width / _count;
+    private double X(int index) => _count <= 0 ? _plot.X : _plot.X + (index - _viewStart + 0.5d) * _plot.Width / ViewCount;
 
     private double Y(double value)
     {
@@ -190,35 +355,31 @@ public class ChartView : Control
         return _plot.Bottom - (value - _min) / span * _plot.Height;
     }
 
-    private static (double Min, double Max) ComputeRange(ChartModel model)
+    private static (double Min, double Max) ComputeRange(ChartModel model, int start, int end)
     {
         var min = double.MaxValue;
         var max = double.MinValue;
 
         foreach (var series in model.Series)
         {
-            foreach (var value in series.Values)
+            for (var i = Math.Max(0, start); i < Math.Min(end, series.Values.Length); i++)
             {
-                if (value is null || double.IsNaN(value.Value) || double.IsInfinity(value.Value))
+                if (series.Values[i] is not { } value || double.IsNaN(value) || double.IsInfinity(value))
                 {
                     continue;
                 }
 
-                min = Math.Min(min, value.Value);
-                max = Math.Max(max, value.Value);
+                min = Math.Min(min, value);
+                max = Math.Max(max, value);
             }
         }
 
         if (model.Candles is { } candles)
         {
-            foreach (var value in candles.Low)
+            for (var i = Math.Max(0, start); i < Math.Min(end, candles.Low.Length); i++)
             {
-                min = Math.Min(min, value);
-            }
-
-            foreach (var value in candles.High)
-            {
-                max = Math.Max(max, value);
+                min = Math.Min(min, candles.Low[i]);
+                max = Math.Max(max, candles.High[i]);
             }
         }
 
@@ -364,7 +525,7 @@ public class ChartView : Control
                 var open = false;
                 var lastIndex = -1;
 
-                for (var i = 0; i < series.Values.Length && i < _count; i += _stride)
+                for (var i = Math.Max(_viewStart, 0); i < Math.Min(_viewEnd, series.Values.Length); i += _stride)
                 {
                     var value = series.Values[i];
                     if (value is null || double.IsNaN(value.Value))
@@ -487,13 +648,13 @@ public class ChartView : Control
             return;
         }
 
-        var bodyWidth = Math.Max(1.2d, Math.Min(9d, _plot.Width / _count * 0.62d));
+        var bodyWidth = Math.Max(1.2d, Math.Min(11d, _plot.Width / ViewCount * 0.62d));
         var upBrush = new SolidColorBrush(Color.Parse("#FF5C6C"));
         var downBrush = new SolidColorBrush(Color.Parse("#2BD9A0"));
         var upPen = new Pen(upBrush, 1d);
         var downPen = new Pen(downBrush, 1d);
 
-        for (var i = 0; i < _count && i < candles.Close.Length; i += _stride)
+        for (var i = _viewStart; i < _viewEnd && i < candles.Close.Length; i += _stride)
         {
             var open = candles.Open[i];
             var close = candles.Close[i];
@@ -517,7 +678,7 @@ public class ChartView : Control
     {
         foreach (var marker in model.Markers)
         {
-            if (marker.Index < 0 || marker.Index >= _count)
+            if (marker.Index < _viewStart || marker.Index >= _viewEnd)
             {
                 continue;
             }
@@ -563,8 +724,8 @@ public class ChartView : Control
 
         for (var i = 0; i <= labelCount; i++)
         {
-            var index = (int)Math.Round(i * (_count - 1) / (double)labelCount);
-            index = Math.Clamp(index, 0, _count - 1);
+            var index = _viewStart + (int)Math.Round(i * Math.Max(0, ViewCount - 1) / (double)labelCount);
+            index = Math.Clamp(index, _viewStart, Math.Max(_viewStart, _viewEnd - 1));
 
             var text = model.Points[index].Label;
 
@@ -583,7 +744,7 @@ public class ChartView : Control
 
     private void DrawHover(DrawingContext context, ChartModel model)
     {
-        if (_hoverIndex is not { } index || index < 0 || index >= _count)
+        if (_hoverIndex is not { } index || index < _viewStart || index >= _viewEnd)
         {
             return;
         }
