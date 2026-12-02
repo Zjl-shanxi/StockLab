@@ -43,6 +43,9 @@ public class AppSettings
     /// <summary>上次选择的数据平台标识；空字符串表示「自动」。</summary>
     public string ProviderId { get; set; } = string.Empty;
 
+    /// <summary>页面卡片布局（排序 / 显隐）。</summary>
+    public List<LayoutWidgetSetting> Layout { get; set; } = new();
+
     /// <summary>界面主题：dark / light。</summary>
     public string Theme { get; set; } = "dark";
 

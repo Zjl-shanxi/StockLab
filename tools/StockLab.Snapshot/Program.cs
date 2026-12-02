@@ -56,6 +56,11 @@ viewModel.Initialize(settingsDirectory);
 Console.WriteLine($"配置目录：{settingsDirectory}");
 
 // 配置载入会应用上次的主题，这里再按参数覆盖（theme=light 渲染白天主题）
+if (args.Any(a => string.Equals(a, "layout=open", StringComparison.OrdinalIgnoreCase)))
+{
+    viewModel.Portfolio.IsLayoutOpen = true;
+}
+
 if (theme == "toggle")
 {
     viewModel.Portfolio.ToggleThemeCommand.Execute(null);

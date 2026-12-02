@@ -17,6 +17,7 @@
         Background="{DynamicResource BrushBg}"
         FontFamily="{DynamicResource FontUI}"
         WindowStartupLocation="CenterScreen"
+        WindowState="Maximized"
         mc:Ignorable="d">
 
     <views:MainView />

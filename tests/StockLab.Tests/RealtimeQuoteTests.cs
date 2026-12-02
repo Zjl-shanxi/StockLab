@@ -87,6 +87,20 @@ public class RealtimeQuoteTests
         Assert.Equal(expected, TradingSession.IsTradingTime(now));
     }
 
+    /// <summary>启动自动同步的门槛：开盘前 / 午休 / 收盘后都不该自动开监测。</summary>
+    [Theory]
+    [InlineData("2026-11-30 09:10:00", false)]
+    [InlineData("2026-11-30 09:20:00", true)]
+    [InlineData("2026-11-30 11:34:00", true)]
+    [InlineData("2026-11-30 12:30:00", false)]
+    [InlineData("2026-11-30 14:59:00", true)]
+    [InlineData("2026-11-30 15:06:00", false)]
+    public void TradingSession_GateForAutoStart(string text, bool expected)
+    {
+        var now = DateTime.Parse(text);
+        Assert.Equal(expected, TradingSession.IsTradingTime(now));
+    }
+
     /// <summary>盘中重算：现价替换收盘价、昨收录入行情、均线把现价当今日收盘、偏离率与信号同步刷新。</summary>
     [Fact]
     public void Compute_WithLiveQuote_ShouldOverrideClosePrice()

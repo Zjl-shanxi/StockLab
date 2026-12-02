@@ -135,6 +135,20 @@ public class PortfolioViewModel : ViewModelBase
         ToggleMonitorCommand = new RelayCommand(_ => ToggleMonitor());
         RefreshQuoteCommand = new AsyncRelayCommand(_ => RefreshQuoteAsync(), _ => !IsQuoteBusy);
         ReloadConfigCommand = new RelayCommand(_ => ReloadFromDisk());
+        ToggleLayoutCommand = new RelayCommand(_ => IsLayoutOpen = !IsLayoutOpen);
+        ResetLayoutCommand = new RelayCommand(_ => ResetLayout());
+        MoveWidgetUpCommand = new RelayCommand(o =>
+        {
+            if (o is LayoutWidget w) MoveWidget(w, -1);
+        });
+        MoveWidgetDownCommand = new RelayCommand(o =>
+        {
+            if (o is LayoutWidget w) MoveWidget(w, 1);
+        });
+        ToggleWidgetVisibleCommand = new RelayCommand(o =>
+        {
+            if (o is LayoutWidget w) ToggleWidgetVisible(w);
+        });
         ToggleThemeCommand = new RelayCommand(_ =>
         {
             ThemeManager.Toggle();
@@ -271,7 +285,7 @@ public class PortfolioViewModel : ViewModelBase
                 return;
             }
 
-            _monitorTimer.Interval = TimeSpan.FromSeconds(value);
+            _monitorTimer.Interval = TickInterval(value);
             OnPropertyChanged(nameof(MonitorBadgeText));
             if (!_suppressSave)
             {
@@ -428,6 +442,132 @@ public class PortfolioViewModel : ViewModelBase
     // ==================== 生命周期 ====================
 
     /// <summary>载入持久化配置（持仓、字段、偏离率参数）。</summary>
+    // ==================== 卡片布局自定义（排序 / 显隐 / 重新添加） ====================
+    private bool _isLayoutOpen;
+
+    /// <summary>布局变化：视图据此重排 / 显隐卡片。</summary>
+    public event Action? LayoutChanged;
+
+    /// <summary>可自定义的卡片清单（顺序即显示顺序）。</summary>
+    public ObservableCollection<LayoutWidget> LayoutWidgets { get; } = new();
+
+    /// <summary>是否展开「自定义布局」面板。</summary>
+    public bool IsLayoutOpen
+    {
+        get => _isLayoutOpen;
+        set => SetProperty(ref _isLayoutOpen, value);
+    }
+
+    /// <summary>打开 / 收起自定义布局。</summary>
+    public RelayCommand ToggleLayoutCommand { get; }
+
+    /// <summary>恢复默认布局（全部显示 + 默认顺序）。</summary>
+    public RelayCommand ResetLayoutCommand { get; }
+
+    public RelayCommand MoveWidgetUpCommand { get; }
+
+    public RelayCommand MoveWidgetDownCommand { get; }
+
+    public RelayCommand ToggleWidgetVisibleCommand { get; }
+
+    /// <summary>载入配置里的布局；没有配置时用默认顺序。</summary>
+    public void ApplyLayoutSettings(IReadOnlyList<LayoutWidgetSetting>? saved)
+    {
+        var map = new Dictionary<string, LayoutWidgetSetting>(StringComparer.Ordinal);
+        if (saved is not null)
+        {
+            foreach (var item in saved)
+            {
+                if (!string.IsNullOrEmpty(item.Id))
+                {
+                    map[item.Id] = item;
+                }
+            }
+        }
+
+        var ordered = new List<LayoutWidget>();
+        foreach (var def in LayoutCatalog.Defaults)
+        {
+            map.TryGetValue(def.Id, out var setting);
+            ordered.Add(new LayoutWidget
+            {
+                Id = def.Id,
+                Title = def.Title,
+                Group = def.Group,
+                Hint = def.Hint,
+                IsVisible = setting?.Visible ?? true,
+                Order = setting?.Order ?? ordered.Count,
+            });
+        }
+
+        // 配置里自带顺序时按它排，未知卡片保持在后
+        ordered = ordered
+            .OrderBy(w => map.TryGetValue(w.Id, out var s) ? s.Order : int.MaxValue)
+            .ToList();
+
+        LayoutWidgets.Clear();
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var widget = ordered[i];
+            widget.Order = i;
+            widget.UpCommand = MoveWidgetUpCommand;
+            widget.DownCommand = MoveWidgetDownCommand;
+            widget.ToggleCommand = ToggleWidgetVisibleCommand;
+            LayoutWidgets.Add(widget);
+        }
+
+        LayoutChanged?.Invoke();
+    }
+
+    /// <summary>导出当前布局（供保存到配置）。</summary>
+    public List<LayoutWidgetSetting> ExportLayout()
+    {
+        var list = new List<LayoutWidgetSetting>(LayoutWidgets.Count);
+        for (var i = 0; i < LayoutWidgets.Count; i++)
+        {
+            var widget = LayoutWidgets[i];
+            list.Add(new LayoutWidgetSetting { Id = widget.Id, Visible = widget.IsVisible, Order = i });
+        }
+
+        return list;
+    }
+
+    private void ToggleWidgetVisible(LayoutWidget widget)
+    {
+        widget.IsVisible = !widget.IsVisible;
+        LayoutChanged?.Invoke();
+        StatusText = widget.IsVisible ? $"已显示「{widget.Title}」" : $"已隐藏「{widget.Title}」，可在右上方重新添加";
+        StatusBrush = Palette.Secondary;
+        _requestSave();
+    }
+
+    private void MoveWidget(LayoutWidget widget, int delta)
+    {
+        var index = LayoutWidgets.IndexOf(widget);
+        var target = index + delta;
+        if (index < 0 || target < 0 || target >= LayoutWidgets.Count)
+        {
+            return;
+        }
+
+        LayoutWidgets.Move(index, target);
+        for (var i = 0; i < LayoutWidgets.Count; i++)
+        {
+            LayoutWidgets[i].Order = i;
+        }
+
+        LayoutChanged?.Invoke();
+        _requestSave();
+    }
+
+    private void ResetLayout()
+    {
+        ApplyLayoutSettings(null);
+        StatusText = "已恢复默认布局";
+        StatusBrush = Palette.Secondary;
+        _requestSave();
+    }
+
     public void Initialize(PortfolioSettings settings)
     {
         _holdings.Clear();
@@ -1144,6 +1284,13 @@ public class PortfolioViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    ///     轮询节拍：1 秒档实际按 600ms 触发（单轮抓取约 250~450ms，取完后立刻再拉），
+    ///     兼顾「尽量快」与「不把公开行情接口打到限流」。
+    /// </summary>
+    private static TimeSpan TickInterval(int seconds) =>
+        TimeSpan.FromMilliseconds(seconds <= 1 ? 600 : seconds * 1000d);
+
     /// <summary>开始日间监测：先确保已有日线，再按间隔轮询实时价。</summary>
     public void StartMonitor()
     {
@@ -1182,7 +1329,7 @@ public class PortfolioViewModel : ViewModelBase
         IsMonitoring = true;
         SessionText = TradingSession.Describe(DateTime.Now);
         QuoteStatusText = "正在获取实时价…";
-        _monitorTimer.Interval = TimeSpan.FromSeconds(_intervalSeconds);
+        _monitorTimer.Interval = TickInterval(_intervalSeconds);
         _monitorTimer.Start();
         _ = RefreshQuoteAsync();
     }
@@ -1196,20 +1343,55 @@ public class PortfolioViewModel : ViewModelBase
         _ = RefreshAsync();
     }
 
-    /// <summary>启动时按配置自动恢复监测（由主视图模型在首屏加载完成后调用）。</summary>
-    public void StartMonitorIfConfigured()
+    /// <summary>
+    ///     启动时自动同步：
+    ///     1）先拉一次实时价，更新持仓统计与最新价位（休市时也刷新一次，拿到最新收盘价）；
+    ///     2）若当前处于 A 股交易时段，自动开启日间监测，并把频率提到最快（1 秒）；
+    ///     3）非交易时段则只在「上次退出时正在监测」的情况下恢复。
+    /// </summary>
+    public async Task AutoStartAsync()
     {
-        if (!_autoMonitor)
+        if (_holdings.Count == 0)
         {
+            SessionText = TradingSession.Describe(DateTime.Now);
+            return;
+        }
+
+        if (_series.Count == 0)
+        {
+            await RefreshAsync().ConfigureAwait(true);
+        }
+
+        // 打开即拉一次最新价：市值、盈亏、今日与本月统计立刻是最新的
+        await RefreshQuoteAsync().ConfigureAwait(true);
+
+        var now = DateTime.Now;
+        SessionText = TradingSession.Describe(now);
+        var trading = TradingSession.IsTradingTime(now);
+
+        if (!trading && !_autoMonitor)
+        {
+            StatusText = "已按最新价更新持仓统计";
+            StatusBrush = Palette.Secondary;
             return;
         }
 
         _autoMonitor = false;
-        if (_holdings.Count > 0)
+
+        // 交易时段：越快越好，直接压到 1 秒
+        if (trading && _intervalSeconds > 1)
         {
-            BeginTimer();
+            IntervalSeconds = 1;
         }
+
+        BeginTimer();
+
+        StatusText = trading ? "交易时段：已自动开启实时监测（1 秒刷新）" : "已恢复上次的实时监测";
+        StatusBrush = trading ? Palette.Accent : Palette.Secondary;
     }
+
+    /// <summary>兼容旧调用：启动时自动同步（异步执行，不阻塞首屏）。</summary>
+    public void StartMonitorIfConfigured() => _ = AutoStartAsync();
 
     /// <summary>拉一次实时价并在本地重算持仓指标。</summary>
     public async Task RefreshQuoteAsync()

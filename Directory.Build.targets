@@ -13,9 +13,19 @@
     编译后清除 Windows 的「标记为来自网络」标记（Zone.Identifier），
     否则双击 exe 会弹出「无法验证发布者」的安全警告。
     说明：这是 Windows 附件管理器对带网络标记文件的拦截，不是程序本身的问题。
+    注意：publish 目录是另外复制出去的（同卷复制会继承 ADS），所以发布后也要清一次。
   -->
-  <Target Name="UnblockBuildOutput" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
+  <Target Name="UnblockBuildOutput" AfterTargets="Build"
+          Condition="'$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true'">
     <Exec Command="powershell -NoProfile -NonInteractive -Command &quot;Get-ChildItem -Path '$(TargetDir)*' -Include *.exe,*.dll -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue&quot;"
+          ContinueOnError="true"
+          StandardOutputImportance="low"
+          StandardErrorImportance="low" />
+  </Target>
+
+  <Target Name="UnblockPublishOutput" AfterTargets="Publish"
+          Condition="'$(OS)' == 'Windows_NT' and '$(PublishDir)' != ''">
+    <Exec Command="powershell -NoProfile -NonInteractive -Command &quot;Get-ChildItem -Path '$(PublishDir)*' -Recurse -Include *.exe,*.dll -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue&quot;"
           ContinueOnError="true"
           StandardOutputImportance="low"
           StandardErrorImportance="low" />

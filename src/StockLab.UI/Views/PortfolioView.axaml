@@ -24,7 +24,7 @@
                 BorderBrush="{DynamicResource BrushBorderSoft}"
                 BorderThickness="0,0,1,0">
             <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="18,16,16,28" Spacing="13">
+                <StackPanel x:Name="LeftHost" Margin="18,16,16,28" Spacing="13">
 
                     <!--  持仓维护  -->
                     <Border Classes="Card">
@@ -238,7 +238,7 @@
                           Grid.Row="1"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="20,16,22,30" Spacing="13">
+            <StackPanel x:Name="WidgetHost" Margin="20,16,22,30" Spacing="13">
 
                 <!--  标题区  -->
                 <Border Padding="18,16" Classes="Card">
@@ -313,6 +313,15 @@
                                         HorizontalContentAlignment="Center"
                                         VerticalContentAlignment="Center"
                                         ToolTip.Tip="置顶浮窗监测（桌面端）" />
+                                <Button Height="28"
+                                        Padding="12,0"
+                                        Classes="Ghost"
+                                        Command="{Binding ToggleLayoutCommand}"
+                                        Content="自定义"
+                                        FontSize="11"
+                                        HorizontalContentAlignment="Center"
+                                        VerticalContentAlignment="Center"
+                                        ToolTip.Tip="自定义卡片顺序与显隐" />
                             </StackPanel>
                         </StackPanel>
                     </Grid>
@@ -567,5 +576,77 @@
             </StackPanel>
         </ScrollViewer>
         </Grid>
-    </Grid>
+        <!--  ======================  自定义布局面板（类手机下拉通知栏编辑）  ======================  -->
+        <Border Grid.ColumnSpan="2"
+                Background="#8C000000"
+                IsVisible="{Binding IsLayoutOpen}">
+            <Border Width="380"
+                    Margin="0,0,16,16"
+                    Padding="18,16"
+                    HorizontalAlignment="Right"
+                    Background="{DynamicResource BrushPanel}"
+                    BorderBrush="{DynamicResource BrushBorder}"
+                    BorderThickness="1"
+                    CornerRadius="14">
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Top" Spacing="4">
+                        <TextBlock Classes="SectionTitle" Text="自定义布局" />
+                        <TextBlock Classes="FieldHint"
+                                   Text="上下调整顺序，点眼睛隐藏；隐藏的卡片随时可以在这里加回来。"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom"
+                                Margin="0,10,0,0"
+                                Orientation="Horizontal"
+                                Spacing="8">
+                        <Button Height="32" Classes="Ghost" Command="{Binding ResetLayoutCommand}" Content="恢复默认" />
+                        <Button Height="32" Classes="Primary" Command="{Binding ToggleLayoutCommand}" Content="完成" />
+                    </StackPanel>
+                    <ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding LayoutWidgets}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:LayoutWidget">
+                                    <Border Margin="0,0,0,6"
+                                            Padding="10,8"
+                                            Background="{DynamicResource BrushPanelSoft}"
+                                            CornerRadius="10">
+                                        <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                                            <StackPanel Spacing="2">
+                                                <TextBlock FontSize="12"
+                                                           Foreground="{DynamicResource BrushText}"
+                                                           Text="{Binding Title}" />
+                                                <TextBlock FontSize="10"
+                                                           Foreground="{DynamicResource BrushTextMuted}"
+                                                           Text="{Binding Hint}"
+                                                           TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <Button Grid.Column="1"
+                                                    Classes="IconGhost"
+                                                    Command="{Binding UpCommand}"
+                                                    CommandParameter="{Binding}"
+                                                    Content="↑"
+                                                    ToolTip.Tip="上移" />
+                                            <Button Grid.Column="2"
+                                                    Classes="IconGhost"
+                                                    Command="{Binding DownCommand}"
+                                                    CommandParameter="{Binding}"
+                                                    Content="↓"
+                                                    ToolTip.Tip="下移" />
+                                            <ToggleButton Grid.Column="3"
+                                                          Classes="Chip"
+                                                          Command="{Binding ToggleCommand}"
+                                                          CommandParameter="{Binding}"
+                                                          IsChecked="{Binding IsVisible, Mode=OneWay}"
+                                                          ToolTip.Tip="显示 / 隐藏">
+                                                <TextBlock Text="👁" />
+                                            </ToggleButton>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Border>    </Grid>
 </UserControl>

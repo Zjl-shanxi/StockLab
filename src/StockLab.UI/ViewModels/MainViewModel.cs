@@ -529,8 +529,8 @@ public class MainViewModel : ViewModelBase
     {
         await Portfolio.RefreshAsync().ConfigureAwait(true);
 
-        // 上次退出时若正在监测，恢复日间监测
-        Portfolio.StartMonitorIfConfigured();
+        // 启动自动同步：先刷新最新价与持仓统计；交易时段自动开启监测（1 秒）
+        _ = Portfolio.AutoStartAsync();
     }
 
     /// <summary>重置全部参数为默认值。</summary>
@@ -1141,6 +1141,7 @@ public class MainViewModel : ViewModelBase
     private void ApplySettings(AppSettings settings)
     {
         // 先应用主题，避免首屏闪一下默认配色
+        Portfolio.ApplyLayoutSettings(settings.Layout);
         ThemeManager.Apply(settings.Theme);
         OnPropertyChanged(nameof(ThemeButtonText));
 
@@ -1320,6 +1321,7 @@ public class MainViewModel : ViewModelBase
             Parameters = parameters,
             ProviderId = SelectedSource?.ProviderId ?? string.Empty,
             Theme = ThemeManager.Current,
+            Layout = Portfolio.ExportLayout(),
             Portfolio = Portfolio.CollectSettings(),
         };
 

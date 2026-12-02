@@ -10,6 +10,19 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <Description>Windows / macOS / Linux 桌面宿主。</Description>
+    <!--
+      程序集信息：任务管理器、文件属性、安全提示读取的是这些字段。
+      不填会显示 StockLab.Desktop，看起来像「未知程序」。
+    -->
+    <AssemblyTitle>JaSeq 股票管理</AssemblyTitle>
+    <Product>JaSeq 股票管理</Product>
+    <Company>JaSeq</Company>
+    <Copyright>© 2026 JaSeq</Copyright>
+    <Version>1.0.0</Version>
+    <FileVersion>1.0.0.0</FileVersion>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <NeutralLanguage>zh-Hans</NeutralLanguage>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <ItemGroup>

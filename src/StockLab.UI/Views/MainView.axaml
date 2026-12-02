@@ -151,16 +151,33 @@
                             ToolTip.Tip="切换白天 / 黑夜主题" />
                     <Button Classes="WinBtn"
                             Click="OnMinimizeClick"
-                            Content="&#x2014;"
-                            ToolTip.Tip="最小化" />
+                            ToolTip.Tip="最小化">
+                        <Path Width="12"
+                              Height="12"
+                              Data="M1,6 H11"
+                              Stroke="{Binding $parent[Button].Foreground}"
+                              StrokeLineCap="Round"
+                              StrokeThickness="1.5" />
+                    </Button>
                     <Button Classes="WinBtn"
                             Click="OnMaximizeClick"
-                            Content="&#x25A1;"
-                            ToolTip.Tip="最大化 / 还原" />
+                            ToolTip.Tip="最大化 / 还原">
+                        <Path Width="12"
+                              Height="12"
+                              Data="M1.5,1.5 H10.5 V10.5 H1.5 Z"
+                              Stroke="{Binding $parent[Button].Foreground}"
+                              StrokeThickness="1.5" />
+                    </Button>
                     <Button Classes="WinBtn close"
                             Click="OnCloseClick"
-                            Content="&#x2715;"
-                            ToolTip.Tip="关闭" />
+                            ToolTip.Tip="关闭">
+                        <Path Width="12"
+                              Height="12"
+                              Data="M2,2 L10,10 M10,2 L2,10"
+                              Stroke="{Binding $parent[Button].Foreground}"
+                              StrokeLineCap="Round"
+                              StrokeThickness="1.7" />
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>

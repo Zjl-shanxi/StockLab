@@ -28,6 +28,8 @@ public partial class PortfolioView : UserControl
     {
         InitializeComponent();
         SizeChanged += (_, e) => ApplyLayout(e.NewSize.Width);
+        Loaded += (_, _) => HookCardLayout();
+        DataContextChanged += (_, _) => HookCardLayout();
     }
 
     private void ApplyLayout(double width)
@@ -124,6 +126,78 @@ public partial class PortfolioView : UserControl
         if (sender is ToggleButton { Tag: MaOption option } && DataContext is PortfolioViewModel viewModel)
         {
             viewModel.ToggleMaCommand.Execute(option);
+        }
+    }
+    // ==================== 自定义布局：卡片排序与显隐 ====================
+
+    private static readonly string[] LeftCardIds = { "edit", "deviation", "fields", "quote" };
+
+    private static readonly string[] RightCardIds = { "header", "kpi", "table", "detail" };
+
+    private List<Control>? _leftCards;
+
+    private List<Control>? _rightCards;
+
+    private PortfolioViewModel? _layoutVm;
+
+    /// <summary>订阅视图模型的布局变更（重复调用安全）。</summary>
+    private void HookCardLayout()
+    {
+        if (_layoutVm is not null)
+        {
+            _layoutVm.LayoutChanged -= ApplyCardLayout;
+        }
+
+        _layoutVm = DataContext as PortfolioViewModel;
+        if (_layoutVm is not null)
+        {
+            _layoutVm.LayoutChanged += ApplyCardLayout;
+        }
+
+        ApplyCardLayout();
+    }
+
+    /// <summary>按布局设置重排卡片：隐藏的卡片从视觉树摘除，重新显示时挂回原位。</summary>
+    private void ApplyCardLayout()
+    {
+        if (_layoutVm is null)
+        {
+            return;
+        }
+
+        _leftCards ??= LeftHost.Children.ToList();
+        _rightCards ??= WidgetHost.Children.ToList();
+
+        ApplyCardGroup(_layoutVm, "左栏", LeftHost, _leftCards, LeftCardIds);
+        ApplyCardGroup(_layoutVm, "右栏", WidgetHost, _rightCards, RightCardIds);
+    }
+
+    private static void ApplyCardGroup(
+        PortfolioViewModel viewModel,
+        string group,
+        Panel host,
+        List<Control> cards,
+        string[] ids)
+    {
+        var widgets = viewModel.LayoutWidgets.Where(w => w.Group == group).OrderBy(w => w.Order).ToList();
+        if (widgets.Count == 0)
+        {
+            return;
+        }
+
+        host.Children.Clear();
+
+        foreach (var widget in widgets)
+        {
+            var index = Array.IndexOf(ids, widget.Id);
+            if (index < 0 || index >= cards.Count)
+            {
+                continue;
+            }
+
+            var card = cards[index];
+            card.IsVisible = widget.IsVisible;
+            host.Children.Add(card);
         }
     }
 }

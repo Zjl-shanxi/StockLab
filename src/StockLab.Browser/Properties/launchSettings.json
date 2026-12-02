@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "StockLab.Browser": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:21201;http://localhost:21202"
+    }
+  }
+}

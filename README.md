@@ -238,6 +238,21 @@ dotnet run --project tools/StockLab.SelfTest -- --live
 
 ---
 
+## 启动自动同步（打开即最新）
+
+- **打开程序立刻拉一次实时价**：市值、盈亏、今日 / 本月至今统计、偏离率全部按最新价重算（休市时也刷新，取最新收盘价）
+- **交易时段（工作日 09:15-11:35 / 12:55-15:05）自动开启日间监测**，并把频率压到最快档；1 秒档实际按 **600ms** 触发（单轮抓取 250~450ms，完成后立刻再拉），再快会被公开行情接口限流
+- 非交易时段不自动监测；若上次退出时正在监测则恢复
+- **收盘（15:05 后）自动停止监测**，避免无意义请求
+## 自定义布局（类手机下拉通知栏）
+
+程序启动默认**最大化**。持仓页标题右侧有「自定义」按钮，点开后可：
+
+- **上下移动**：调整卡片顺序（右栏：概览标题 / 关键指标 / 持仓明细 / 持仓详情；左栏：持仓维护 / 偏离率参数 / 显示字段 / 行情）
+- **点眼睛隐藏**：隐藏后的卡片不占空间，可从同一面板随时**重新加回来**
+- **恢复默认**：一键回到出厂排布
+
+布局写入 `settings.json` 的 `layout` 数组（`id` / `visible` / `order`），下次启动沿用；新增卡片只要在 `LayoutCatalog` 里登记一条、视图里给对应控件命名即可参与排序。
 ## 自绘窗体（类 Ursa 风格）
 
 - 关闭 Windows 原生标题栏（`ExtendClientAreaToDecorationsHint` + `NoChrome`），顶栏即标题栏：左侧图标与名称、中间页面导航、右侧主题切换与窗口按钮
@@ -256,13 +271,74 @@ dotnet run --project tools/StockLab.SelfTest -- --live
 
 > 顶栏副标题会显示 ``BUILD MM-dd HH:mm``，可用来确认当前运行的确实是最新编译的版本。
 
-## 关于「无法验证发布者」安全警告
+## 火绒 / 杀毒软件弹「未知程序」
 
-这是 Windows 对**未签名 + 带网络标记（Zone.Identifier）**的 exe 的拦截，不是程序本身的问题：
+如果每次双击 exe 都弹「未知程序，是否允许运行」，那是**杀毒软件**的拦截，不是 Windows：
 
-- 编译时已加 `UnblockBuildOutput` 目标（`Directory.Build.targets`），构建产物会自动 `Unblock-File`，正常本机编译运行不会再弹；
-- 如果你从别人那里拷贝了 exe：右键 → 属性 → 勾选「解除锁定」，或 `Unblock-File .\StockLab.Desktop.exe`；
-- 要彻底消除（给别人分发时），需要购买代码签名证书对 exe 签名；仅自用则解除锁定即可。
+- 本机装的是**火绒安全软件**，它会把每次重新编译出来的新 exe 当成未知程序询问一次
+- 处理：火绒 → 右上角菜单 → **信任区** → 添加目录 → 选 `D:\VS\Avalonia\StockLab`
+  （或只加 `src\StockLab.Desktop\bin\Debug\net8.0`）
+- 若行情一直取不到，再到火绒 → 防护中心 → **联网控制** 里给同一个目录放行
+
+> 这类弹窗与 exe 签名、manifest、UAC 都无关；Windows 的提示文字是「未知发布者」，
+> 而「未知程序」是国产安全软件的措辞。
+
+## 关于「无法验证发布者 / 安全警告」
+
+这类弹窗有三种**完全不同的来源**，先定位来源再动手，否则会白改一通：
+
+### 1. 程序所在目录被设成了「低完整性」级别（本项目实际遇到的情况）
+
+Windows 对存放在**低完整性（Low Mandatory Level）**位置的可执行文件，一律按不受信任内容
+处理，双击即弹「打开文件 - 安全警告：无法验证发布者」。此时签名、manifest、网络标记
+全都无关 —— 把 `notepad.exe` 复制进该目录一样会弹。
+
+- 诊断：`icacls "D:\VS" | findstr Mandatory`
+  输出 `Low Mandatory Level` 即命中；输出 `Medium` 或根本没有该行则正常
+- 为什么会中：目录被某次 `icacls ... /setintegritylevel Low` 或沙箱类工具改过，
+  之后所有子目录、文件都通过继承带着 Low 标签，整棵树下每个 exe 都会弹
+- 修复（目录的 WRITE_DAC 权限即可，一般无需管理员）：
+
+  ```powershell
+  icacls "D:\VS" /setintegritylevel (OI)(CI)Medium            # 修父目录，子项动态继承
+  icacls "D:\VS\Avalonia\StockLab" /setintegritylevel (OI)(CI)Medium /T   # 子项残留显式标签时补一刀
+  ```
+
+- 验证：`icacls .\StockLab.Desktop.exe | findstr Mandatory` 应显示 `Medium`
+- 一句话判据：把同一个 exe 复制到 `C:\Temp` 再双击 —— **不弹就是目录级问题**，与本项目无关
+
+> 这也解释了「别的项目不弹、只有 `D:\VS` 下的弹」：那些项目位于 `D:\Document` 等
+> 正常 Medium 目录中。
+
+### 2. exe 带网络标记（Zone.Identifier）
+
+如果 exe 是下载、网盘同步或别人拷贝过来的，Windows 会打上「来自网络」标记，
+双击时弹「打开文件 - 安全警告」。这与 manifest 无关，代码也改不掉（弹窗出现在进程启动之前）：
+
+- 编译时已加 `UnblockBuildOutput` / `UnblockPublishOutput` 目标（`Directory.Build.targets`），
+  `bin` 与 `publish` 产物都会自动 `Unblock-File`，本机编译运行不会再弹
+- 手动解除：右键 exe → 属性 → 勾选「解除锁定」，或 `Unblock-File .\StockLab.Desktop.exe`
+- 确认是否带标记：`Get-Item .\StockLab.Desktop.exe -Stream Zone.Identifier`
+- 给别人分发时无法靠代码消除，需购买正式代码签名证书（OV/EV）对 exe 签名
+
+### 3. app.manifest 缺少 `requestedExecutionLevel` 声明
+
+缺这一段时，Windows 会把程序当「旧版遗留程序」，走 UAC / 安装程序启发式判定，
+可能弹「未知发布者」类提示，配置文件也可能被重定向到 VirtualStore。
+`src/StockLab.Desktop/app.manifest` 已显式声明 `level="asInvoker"`、完整的
+`supportedOS`（Vista → Win11）和高 DPI 设置，并移除了 .NET Framework 时代的
+`applicationRequestMinimum` / `PermissionSet`（.NET 8 已不使用 CAS）；
+程序集元信息也已补齐（`Company` / `Product` / `AssemblyTitle`），文件属性里显示
+`JaSeq 股票管理`，不再是 `StockLab.Desktop`。
+
+> 本地开发构建**不签名**，和普通 Avalonia 项目一样双击即可运行。
+> 不要给开发用 exe 加自签名证书 —— 证书不受信任时反而会触发「无法验证发布者」。
+> 需要对外分发时再考虑正式代码签名证书。
+
+> 如果看到的是「Windows 已保护你的电脑」（SmartScreen），那是应用信誉库判断
+> （新 exe 没有信誉积累），点「更多信息 → 仍要运行」即可；要彻底消除同样需要正式代码签名证书。
+
+## 常见持仓软件功能与参数（详见 docs/portfolio-features.md）
 ## 数据平台
 
 | 平台 | 标识 | 类型 | 说明 |
