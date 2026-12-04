@@ -1,0 +1,241 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:StockLab.UI.ViewModels"
+             xmlns:models="using:StockLab.Core.Models"
+             x:Class="StockLab.UI.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel"
+             d:DesignHeight="800"
+             d:DesignWidth="1400"
+             Background="Transparent"
+             FontFamily="{DynamicResource FontUI}"
+             mc:Ignorable="d">
+
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24,18,24,28" Spacing="13" MaxWidth="1180" HorizontalAlignment="Left">
+
+            <TextBlock FontSize="20"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource BrushText}"
+                       Text="设置" />
+            <TextBlock FontSize="11.5"
+                       Foreground="{DynamicResource BrushTextMuted}"
+                       Text="快捷键、数据源优先级与外观；改动即时生效并写入配置。"
+                       TextWrapping="Wrap" />
+
+            <!--  ====================  快捷键  ====================  -->
+            <Border Classes="Card">
+                <StackPanel Spacing="11">
+                    <TextBlock Classes="SectionTitle" Text="快捷键" />
+                    <TextBlock Classes="FieldHint"
+                               Text="用于显示 / 隐藏浮窗。可手输或点「按键捕获」直接按：支持 Ctrl / Alt / Shift / Win 组合，主键含 A-Z、0-9、F1-F24，以及 ` ~ - = [ ] \ ; ' , . / Space 方向键小键盘。"
+                               TextWrapping="Wrap" />
+                    <Grid ColumnDefinitions="220,Auto,Auto,*" ColumnSpacing="10">
+                        <TextBox VerticalContentAlignment="Center"
+                                 Height="34"
+                                 FontFamily="{DynamicResource FontNumber}"
+                                 Text="{Binding HotkeyText, Mode=TwoWay}"
+                                 Watermark="例如 Ctrl+` 或 Ctrl+Alt+F" />
+                        <Button Grid.Column="1"
+                                Height="34"
+                                Padding="14,0"
+                                Classes="Ghost"
+                                Content="按键捕获"
+                                FontSize="11.5"
+                                Focusable="True"
+                                HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center"
+                                KeyDown="OnHotkeyKeyDown"
+                                PointerPressed="OnCapturePointerPressed"
+                                ToolTip.Tip="点这里，然后直接按下组合键（例如 Ctrl+~）" />
+                        <Button Grid.Column="2"
+                                Height="34"
+                                Padding="16,0"
+                                Classes="Primary"
+                                Command="{Binding ApplyHotkeyCommand}"
+                                Content="应用热键"
+                                HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center" />
+                        <TextBlock Grid.Column="3"
+                                   VerticalAlignment="Center"
+                                   FontSize="11.5"
+                                   Foreground="{Binding HotkeyBrush}"
+                                   Text="{Binding HotkeyStatus}"
+                                   TextWrapping="Wrap" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!--  ====================  实时行情源优先级  ====================  -->
+            <Border Classes="Card">
+                <StackPanel Spacing="9">
+                    <TextBlock Classes="SectionTitle" Text="实时行情源优先级" />
+                    <TextBlock Classes="FieldHint"
+                               Text="盯盘时按这个顺序竞速：排在前面的先发请求，其余作为备用同时请求，谁先回来用谁。"
+                               TextWrapping="Wrap" />
+                    <ItemsControl ItemsSource="{Binding RealtimePriority}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PriorityItem">
+                                <Border Margin="0,0,0,6"
+                                        Padding="10,8"
+                                        Background="{DynamicResource BrushPanelSoft}"
+                                        CornerRadius="10">
+                                    <Grid ColumnDefinitions="*,Auto,Auto">
+                                        <StackPanel Spacing="2">
+                                            <TextBlock FontSize="12.5"
+                                                       Foreground="{DynamicResource BrushText}"
+                                                       Text="{Binding Name}" />
+                                            <TextBlock FontSize="10"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
+                                                       Text="{Binding Id}" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1"
+                                                Classes="IconGhost"
+                                                Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).MoveUpCommand}"
+                                                CommandParameter="{Binding}"
+                                                Content="↑"
+                                                ToolTip.Tip="上移" />
+                                        <Button Grid.Column="2"
+                                                Classes="IconGhost"
+                                                Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).MoveDownCommand}"
+                                                CommandParameter="{Binding}"
+                                                Content="↓"
+                                                ToolTip.Tip="下移" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!--  ====================  日线数据源优先级  ====================  -->
+            <Border Classes="Card">
+                <StackPanel Spacing="9">
+                    <TextBlock Classes="SectionTitle" Text="日线数据源优先级" />
+                    <TextBlock Classes="FieldHint"
+                               Text="拉取历史日线（持仓详情、回测）时按此顺序尝试；改动后下次取数生效。"
+                               TextWrapping="Wrap" />
+                    <ItemsControl ItemsSource="{Binding DailyPriority}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PriorityItem">
+                                <Border Margin="0,0,0,6"
+                                        Padding="10,8"
+                                        Background="{DynamicResource BrushPanelSoft}"
+                                        CornerRadius="10">
+                                    <Grid ColumnDefinitions="*,Auto,Auto">
+                                        <StackPanel Spacing="2">
+                                            <TextBlock FontSize="12.5"
+                                                       Foreground="{DynamicResource BrushText}"
+                                                       Text="{Binding Name}" />
+                                            <TextBlock FontSize="10"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
+                                                       Text="{Binding Note}"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1"
+                                                Classes="IconGhost"
+                                                Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).MoveUpCommand}"
+                                                CommandParameter="{Binding}"
+                                                Content="↑"
+                                                ToolTip.Tip="上移" />
+                                        <Button Grid.Column="2"
+                                                Classes="IconGhost"
+                                                Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).MoveDownCommand}"
+                                                CommandParameter="{Binding}"
+                                                Content="↓"
+                                                ToolTip.Tip="下移" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Height="30"
+                            Padding="12,0"
+                            HorizontalAlignment="Left"
+                            Classes="Ghost"
+                            Command="{Binding ResetPriorityCommand}"
+                            Content="恢复默认顺序"
+                            FontSize="11"
+                            HorizontalContentAlignment="Center"
+                            VerticalContentAlignment="Center" />
+                </StackPanel>
+            </Border>
+
+            <!--  ====================  AI 分析  ====================  -->
+            <Border Classes="Card">
+                <StackPanel Spacing="11">
+                    <TextBlock Classes="SectionTitle" Text="AI 分析（DeepSeek / 豆包 / 千问 / Ollama）" />
+                    <TextBlock Classes="FieldHint"
+                               Text="填好接口地址、Key 与模型名后即可在持仓页点「AI 分析持仓」。豆包用火山方舟的模型名（ep- 开头或 doubao- 开头），Ollama 本地可留空 Key。OpenCode 的地址是 https://opencode.ai/inference/openai/v1（不是 /zen/...），且免费模型（-free）只对 OpenCode 客户端开放。"
+                               TextWrapping="Wrap" />
+                    <Grid ColumnDefinitions="240,Auto,*,Auto" ColumnSpacing="10">
+                        <ComboBox Height="34"
+                                  ItemsSource="{Binding AiProviders}"
+                                  SelectedItem="{Binding SelectedAi, Mode=TwoWay}"
+                                  VerticalContentAlignment="Center">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="models:AiProviderSetting">
+                                    <TextBlock Text="{Binding Name}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button Height="34" Padding="14,0" Classes="Primary" Command="{Binding SaveAiCommand}" Content="保存" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                            <Button Height="34" Padding="14,0" Classes="Ghost" Command="{Binding AddAiProviderCommand}" Content="新增厂家" FontSize="11.5" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="添加一个自定义 OpenAI 兼容厂家" />
+                            <Button Height="34" Padding="14,0" Classes="Ghost" Command="{Binding RemoveAiProviderCommand}" Content="删除" FontSize="11.5" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                            <Button Height="34" Padding="14,0" Classes="Ghost" Command="{Binding TestAiConnectionCommand}" Content="测试连接" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="2"
+                                   VerticalAlignment="Center"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   MaxWidth="360"
+                                   Text="{Binding AiStatus}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                    <StackPanel Spacing="5">
+                        <TextBlock Classes="FieldLabel" Text="厂家名称（可自定义）" />
+                        <TextBox Height="32" Text="{Binding AiProviderName, Mode=TwoWay}" Watermark="例如：月之暗面 / 智谱 / 自建网关" />
+                    </StackPanel>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                        <StackPanel Spacing="5">
+                            <TextBlock Classes="FieldLabel" Text="接口地址（BaseUrl）" />
+                            <TextBox Height="32" Text="{Binding AiBaseUrl, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="5">
+                            <TextBlock Classes="FieldLabel" Text="模型名" />
+                            <TextBox Height="32" Text="{Binding AiModel, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid ColumnDefinitions="220,*" ColumnSpacing="12">
+                        <StackPanel Spacing="5">
+                            <TextBlock Classes="FieldLabel" Text="认证方式" />
+                            <ComboBox Height="32"
+                                      ItemsSource="{Binding AuthModes}"
+                                      SelectedItem="{Binding AiAuthMode, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="5">
+                            <TextBlock Classes="FieldLabel" Text="API Key（仅保存在本机配置文件）" />
+                            <TextBox Height="32"
+                                     PasswordChar="*"
+                                     Text="{Binding AiApiKey, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel Spacing="5">
+                        <TextBlock Classes="FieldLabel" Text="自定义请求头（可选，每行 Name: value）" />
+                        <TextBox Height="56"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 Text="{Binding AiHeaders, Mode=TwoWay}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <TextBlock FontSize="10.5"
+                       Foreground="{DynamicResource BrushTextMuted}"
+                       Text="提示：页面卡片的排序与显隐在「持仓总览」右上角的「自定义」里；主题切换在窗口顶栏。"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

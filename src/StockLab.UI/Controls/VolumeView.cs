@@ -56,7 +56,7 @@ public sealed class VolumeView : Control
 
     static VolumeView()
     {
-        AffectsRender<VolumeView>(BarsProperty);
+        AffectsRender<VolumeView>(BarsProperty, ViewStartProperty, ViewEndProperty, CountHintProperty);
     }
 
     public VolumeView()
@@ -65,6 +65,36 @@ public sealed class VolumeView : Control
     }
 
     /// <summary>数据模型。</summary>
+    public static readonly StyledProperty<int> ViewStartProperty =
+        AvaloniaProperty.Register<VolumeView, int>(nameof(ViewStart), -1);
+
+    public static readonly StyledProperty<int> ViewEndProperty =
+        AvaloniaProperty.Register<VolumeView, int>(nameof(ViewEnd), -1);
+
+    public static readonly StyledProperty<int> CountHintProperty =
+        AvaloniaProperty.Register<VolumeView, int>(nameof(CountHint), 0);
+
+    /// <summary>K 线总根数（用于把区间按比例映射到量柱）。</summary>
+    public int CountHint
+    {
+        get => GetValue(CountHintProperty);
+        set => SetValue(CountHintProperty, value);
+    }
+
+    /// <summary>与 K 线同步的可见区间起点（-1 表示全部）。</summary>
+    public int ViewStart
+    {
+        get => GetValue(ViewStartProperty);
+        set => SetValue(ViewStartProperty, value);
+    }
+
+    /// <summary>与 K 线同步的可见区间终点（-1 表示全部）。</summary>
+    public int ViewEnd
+    {
+        get => GetValue(ViewEndProperty);
+        set => SetValue(ViewEndProperty, value);
+    }
+
     public VolumeBarSet? Bars
     {
         get => GetValue(BarsProperty);
@@ -92,12 +122,33 @@ public sealed class VolumeView : Control
             Math.Max(2d, bounds.Width - LeftPad - RightPad),
             Math.Max(2d, bounds.Height - TopPad - BottomPad));
 
-        var max = 0d;
-        foreach (var value in set.Values)
+        // 只画 K 线当前可见区间内的量柱（与 ChartView 联动）
+        var from = 0;
+        var to = set.Values.Length;
+        var vs = ViewStart;
+        var ve = ViewEnd;
+        if (vs >= 0 && ve > vs)
         {
-            if (value > max)
+            // 量柱数量可能与 K 线不同（例如少几根），按比例映射到量柱数组
+            var scale = set.Values.Length / (double)Math.Max(1, CountHint);
+            if (Math.Abs(scale - 1d) < 0.001d)
             {
-                max = value;
+                from = Math.Clamp(vs, 0, set.Values.Length);
+                to = Math.Clamp(ve, from + 1, set.Values.Length);
+            }
+            else
+            {
+                from = Math.Clamp((int)Math.Round(vs * scale), 0, Math.Max(0, set.Values.Length - 1));
+                to = Math.Clamp((int)Math.Round(ve * scale), from + 1, set.Values.Length);
+            }
+        }
+
+        var max = 0d;
+        for (var i = from; i < to; i++)
+        {
+            if (set.Values[i] > max)
+            {
+                max = set.Values[i];
             }
         }
 
@@ -106,14 +157,14 @@ public sealed class VolumeView : Control
             return;
         }
 
-        var count = set.Values.Length;
+        var count = Math.Max(1, to - from);
         var slot = plot.Width / count;
         var barWidth = Math.Max(1d, slot * 0.62d);
         var stride = Math.Max(1, count / Math.Max(1, (int)(plot.Width / 3d)));
 
         for (var i = 0; i < count; i += stride)
         {
-            var value = set.Values[i];
+            var value = set.Values[from + i];
             if (value <= 1e-9)
             {
                 continue;
@@ -121,7 +172,7 @@ public sealed class VolumeView : Control
 
             var height = Math.Max(1d, value / max * plot.Height);
             var x = plot.X + i * slot + (slot - barWidth) / 2d;
-            var isUp = i < set.Up.Length ? set.Up[i] : true;
+            var isUp = from + i < set.Up.Length ? set.Up[from + i] : true;
 
             context.FillRectangle(isUp ? UpBrush : DownBrush, new Rect(x, plot.Bottom - height, barWidth, height));
         }
@@ -135,7 +186,7 @@ public sealed class VolumeView : Control
             {
                 for (var i = 0; i < count; i += stride)
                 {
-                    if (set.Avg5[i] is not { } avg || avg <= 0)
+                    if (from + i >= set.Avg5.Length || set.Avg5[from + i] is not { } avg || avg <= 0)
                     {
                         continue;
                     }

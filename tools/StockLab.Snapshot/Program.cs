@@ -61,6 +61,16 @@ if (args.Any(a => string.Equals(a, "layout=open", StringComparison.OrdinalIgnore
     viewModel.Portfolio.IsLayoutOpen = true;
 }
 
+if (args.Any(a => string.Equals(a, "page=settings", StringComparison.OrdinalIgnoreCase)))
+{
+    viewModel.ShowSettingsCommand.Execute(null);
+}
+
+if (args.Any(a => string.Equals(a, "page=backtest", StringComparison.OrdinalIgnoreCase)))
+{
+    viewModel.ShowBacktestCommand.Execute(null);
+}
+
 if (theme == "toggle")
 {
     viewModel.Portfolio.ToggleThemeCommand.Execute(null);
@@ -121,6 +131,7 @@ if (args.Contains("live", StringComparer.OrdinalIgnoreCase))
         () => viewModel.Portfolio.QuoteStatusText.Contains('·') && !viewModel.Portfolio.IsQuoteBusy,
         20000);
     Console.WriteLine($"实时状态：{viewModel.Portfolio.QuoteStatusText}");
+    PumpUntil(() => viewModel.Portfolio.Sectors.Count > 0, 12000);
 }
 
 if (compact)

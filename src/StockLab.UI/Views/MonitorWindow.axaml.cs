@@ -44,7 +44,7 @@ public partial class MonitorWindow : Window
         switch (e.Key)
         {
             case Key.Escape:
-                Close();
+                MonitorHost.BackToMain();
                 e.Handled = true;
                 break;
             case Key.F11:
@@ -75,5 +75,5 @@ public partial class MonitorWindow : Window
         Close();
     }
 
-    private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
+    private void OnCloseClick(object? sender, RoutedEventArgs e) => MonitorHost.BackToMain();
 }

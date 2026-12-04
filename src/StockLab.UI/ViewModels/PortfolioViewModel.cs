@@ -27,6 +27,9 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using StockLab.Core.Data;
 using StockLab.Core.Models;
+using StockLab.Core.Data.News;
+using StockLab.Core.Data.LimitUp;
+using StockLab.Core.Data.Sectors;
 using StockLab.Core.Services;
 using StockLab.Core.Storage;
 using StockLab.UI.Common;
@@ -139,6 +142,23 @@ public class PortfolioViewModel : ViewModelBase
         ToggleMonitorCommand = new RelayCommand(_ => ToggleMonitor());
         RefreshQuoteCommand = new AsyncRelayCommand(_ => RefreshQuoteAsync(), _ => !IsQuoteBusy);
         ReloadConfigCommand = new RelayCommand(_ => ReloadFromDisk());
+        AnalyzeCommand = new AsyncRelayCommand(_ => AnalyzeAsync(null), _ => CanAnalyze);
+        RunAiTaskCommand = new AsyncRelayCommand(p => RunTaskInChatAsync(p as AiTaskTemplate), _ => CanSendChat);
+        SendChatCommand = new AsyncRelayCommand(_ => SendChatAsync(), _ => CanSendChat);
+        AddWatchCommand = new AsyncRelayCommand(_ => AddWatchAsync());
+        ConfirmImportCommand = new RelayCommand(_ => ConfirmImport());
+        CancelImportCommand = new RelayCommand(_ => CancelImport());
+        RemoveWatchCommand = new RelayCommand(RemoveWatch);
+        OpenWatchCommand = new AsyncRelayCommand(p => OpenWatchAsync(p));
+        RefreshSectorsCommand = new AsyncRelayCommand(_ => RefreshSectorsAsync());
+        SetSectorSortCommand = new RelayCommand(p => SectorSortMode = p as string ?? "up");
+        NewChatCommand = new RelayCommand(_ => StartNewChat());
+        DeleteChatCommand = new RelayCommand(_ => DeleteCurrentChat());
+        CancelChatCommand = new RelayCommand(_ => _chatCts?.Cancel());
+        CancelAiCommand = new RelayCommand(_ => _aiCts?.Cancel());
+        RefreshNewsCommand = new AsyncRelayCommand(_ => RefreshNewsAsync(), _ => !IsNewsBusy);
+        OpenNewsCommand = new RelayCommand(OpenNews);
+        SelectAllNewsCommand = new RelayCommand(_ => ToggleSelectAllNews());
         ToggleLayoutCommand = new RelayCommand(_ => IsLayoutOpen = !IsLayoutOpen);
         ResetLayoutCommand = new RelayCommand(_ => ResetLayout());
         MoveWidgetUpCommand = new RelayCommand(o =>
@@ -322,6 +342,15 @@ public class PortfolioViewModel : ViewModelBase
     public ObservableCollection<PortfolioColumn> VisibleColumns { get; } = new();
 
     public ObservableCollection<HoldingRow> Rows { get; } = new();
+
+    private int _selectedTabIndex;
+
+    /// <summary>0 = 持仓，1 = 自选。</summary>
+    public int SelectedTabIndex
+    {
+        get => _selectedTabIndex;
+        set => SetProperty(ref _selectedTabIndex, value);
+    }
 
     public ObservableCollection<PortfolioCell> TotalCells { get; } = new();
 
@@ -952,6 +981,12 @@ public class PortfolioViewModel : ViewModelBase
         OnPropertyChanged(nameof(TotalProfitText), nameof(TotalDayText), nameof(TotalProfitBrush));
 
         BuildRows(snapshot);
+        if (Sectors.Count == 0)
+        {
+            _ = RefreshSectorsAsync();
+        }
+
+        _ = RefreshOverviewAsync();
         _ = UpdateRiskAsync();
         BuildTotals(snapshot);
     }
@@ -1116,6 +1151,7 @@ public class PortfolioViewModel : ViewModelBase
             }
 
             RiskCaption = $"基于 {metrics.From:yyyy-MM-dd} → {metrics.To:yyyy-MM-dd} 的 {metrics.SampleDays} 个交易日、当前持仓份额测算";
+            _lastRisk = metrics;
         }
         catch (Exception ex)
         {
@@ -1370,6 +1406,1361 @@ public class PortfolioViewModel : ViewModelBase
     }
 
     // ==================== 日间监测 ====================
+
+    // ==================== AI 分析当前持仓 ====================
+
+    private readonly AiChatService _ai = new();
+
+    private AiSettings _aiSettings = new();
+
+    private RiskMetrics? _lastRisk;
+
+    private CancellationTokenSource? _aiCts;
+
+    private bool _isAiBusy;
+
+    private string _aiResult = string.Empty;
+
+    private string _aiStatus = string.Empty;
+
+    private AiProviderSetting? _selectedAiProvider;
+
+    private string _aiTaskTitle = "AI 分析持仓";
+
+    /// <summary>当前配置里的可选服务商（主窗口直接切换）。</summary>
+    public ObservableCollection<AiProviderSetting> AiProviders { get; } = new();
+
+    /// <summary>当前选中的服务商。</summary>
+    public AiProviderSetting? SelectedAiProvider
+    {
+        get => _selectedAiProvider;
+        set
+        {
+            if (SetProperty(ref _selectedAiProvider, value) && value is not null)
+            {
+                _aiSettings.ActiveId = value.Id;
+                OnPropertyChanged(nameof(AiProviderSummary));
+                _requestSave();
+            }
+        }
+    }
+
+    /// <summary>当前服务商摘要。</summary>
+    public string AiProviderSummary => _selectedAiProvider is { } provider
+        ? $"{provider.Name} · {provider.Model}"
+        : "未配置";
+
+    /// <summary>内置任务模板（持仓体检 / 交易计划 / 单标的点评 / 收盘复盘 / 消息面解读）。</summary>
+    public IReadOnlyList<AiTaskTemplate> AiTasks => AiTaskCatalog.All;
+
+    /// <summary>执行指定任务。</summary>
+    public AsyncRelayCommand RunAiTaskCommand { get; private set; } = null!;
+
+    // ==================== 涨停 / 异动推演 ====================
+
+    private string _limitUpTitle = "涨停分析";
+
+    private string _limitUpRule = "选中一只标的后显示";
+
+    private string _limitUpSummary = string.Empty;
+
+    /// <summary>推演表（未来 10 个交易日）。</summary>
+    public ObservableCollection<LimitUpRow> LimitUpRows { get; } = new();
+
+    public string LimitUpTitle
+    {
+        get => _limitUpTitle;
+        private set => SetProperty(ref _limitUpTitle, value);
+    }
+
+    public string LimitUpRule
+    {
+        get => _limitUpRule;
+        private set => SetProperty(ref _limitUpRule, value);
+    }
+
+    public string LimitUpSummary
+    {
+        get => _limitUpSummary;
+        private set => SetProperty(ref _limitUpSummary, value);
+    }
+
+    /// <summary>按选中标的的昨收推演未来 10 日涨停与异动阈值。</summary>
+    private void UpdateLimitUpAnalysis(string symbol, string name, double prevClose)
+    {
+        LimitUpRows.Clear();
+
+        if (prevClose <= 0)
+        {
+            LimitUpTitle = "涨停分析";
+            LimitUpRule = "等待行情（需要昨收价）";
+            LimitUpSummary = string.Empty;
+            return;
+        }
+
+        var analysis = LimitUpAnalyzer.Analyze(symbol, name, prevClose, 10);
+
+        LimitUpTitle = $"{name} 涨停分析";
+        LimitUpRule = $"{analysis.BoardName} · 单日 {(analysis.IsSt ? "ST " : string.Empty)}±{analysis.LimitPercent:0}%"
+            + $" · 下一交易日涨停 {analysis.NextLimitPrice:0.00}"
+            + $" · {analysis.AbnormalRule}";
+
+        foreach (var day in analysis.Days)
+        {
+            LimitUpRows.Add(new LimitUpRow(
+                day.Day,
+                day.Date.ToString("MM-dd"),
+                day.Price.ToString("0.00"),
+                LimitUpAnalyzer.Percent(day.DayChangePercent),
+                LimitUpAnalyzer.Percent(day.CumulativePercent)));
+        }
+
+        var tenth = analysis.Days[^1];
+        LimitUpSummary = $"连续 10 个涨停：{tenth.Price:0.00}（累计 {LimitUpAnalyzer.Percent(tenth.CumulativePercent)}）"
+            + $" · 触发异动需 3 日累计 {analysis.AbnormalThresholdPercent:0}%（日均约 {analysis.AbnormalDailyPercent:0.0}%）"
+            + $" · 严重异常波动需 10 日累计 {analysis.SevereThresholdPercent:0}%";
+    }
+    // ==================== 持仓截图导入（AI 识别） ====================
+
+    private bool _isImporting;
+
+    private string _importStatus = string.Empty;
+
+    /// <summary>识别出来、待确认的持仓。</summary>
+    public ObservableCollection<ImportRow> ImportRows { get; } = new();
+
+    /// <summary>导入状态文案。</summary>
+    public string ImportStatus
+    {
+        get => _importStatus;
+        private set => SetProperty(ref _importStatus, value);
+    }
+
+    /// <summary>是否正在识别。</summary>
+    public bool IsImporting
+    {
+        get => _isImporting;
+        private set
+        {
+            if (SetProperty(ref _isImporting, value))
+            {
+                OnPropertyChanged(nameof(HasImportCandidates));
+            }
+        }
+    }
+
+    /// <summary>是否有待确认的识别结果。</summary>
+    public bool HasImportCandidates => ImportRows.Count > 0;
+
+    /// <summary>确认导入（把选中的行写入持仓）。</summary>
+    public RelayCommand ConfirmImportCommand { get; private set; } = null!;
+
+    /// <summary>取消导入。</summary>
+    public RelayCommand CancelImportCommand { get; private set; } = null!;
+
+    /// <summary>把截图交给多模态模型识别，结果放进待确认列表。</summary>
+    public async Task ImportFromImageAsync(byte[] image, string mimeType)
+    {
+        if (IsImporting || image.Length == 0)
+        {
+            return;
+        }
+
+        var provider = _selectedAiProvider ?? _aiSettings.Active;
+        if (string.IsNullOrWhiteSpace(provider.ApiKey)
+            && !provider.BaseUrl.Contains("127.0.0.1")
+            && !provider.BaseUrl.Contains("localhost"))
+        {
+            ImportStatus = "请先在「设置 → AI 分析」里填写 Key（需要支持图片的多模态模型）";
+            return;
+        }
+
+        IsImporting = true;
+        ImportRows.Clear();
+        ImportStatus = $"正在识别（{provider.Model}）…";
+
+        try
+        {
+            var base64 = Convert.ToBase64String(image);
+            var result = await _ai.CompleteVisionAsync(provider, HoldingImportParser.Prompt, base64, mimeType).ConfigureAwait(true);
+
+            if (!result.Ok)
+            {
+                ImportStatus = "识别失败：" + result.Error;
+                return;
+            }
+
+            var items = HoldingImportParser.Parse(result.Text);
+            if (items.Count == 0)
+            {
+                ImportStatus = "没有识别到持仓，换个清晰点的截图或换个多模态模型试试";
+                return;
+            }
+
+            foreach (var item in items)
+            {
+                var symbol = SymbolParser.TryParse(item.Symbol, out var info, out _)
+                    ? info.TencentId
+                    : item.Symbol;
+
+                ImportRows.Add(new ImportRow
+                {
+                    Symbol = symbol,
+                    Code = item.Symbol,
+                    Name = item.Name,
+                    Cost = item.Cost,
+                    Shares = item.Shares,
+                    IsSelected = true,
+                });
+            }
+
+            ImportStatus = $"识别到 {items.Count} 条，确认后写入持仓";
+            OnPropertyChanged(nameof(HasImportCandidates));
+        }
+        catch (Exception ex)
+        {
+            ImportStatus = "识别失败：" + ex.Message;
+            AppLog.Error("持仓截图识别失败", ex);
+        }
+        finally
+        {
+            IsImporting = false;
+        }
+    }
+
+    private void ConfirmImport()
+    {
+        var rows = ImportRows.Where(r => r.IsSelected && r.Cost > 0 && r.Shares > 0).ToList();
+        if (rows.Count == 0)
+        {
+            ImportStatus = "没有勾选任何可导入的行";
+            return;
+        }
+
+        foreach (var row in rows)
+        {
+            var existing = _holdings.FirstOrDefault(h =>
+                string.Equals(h.Symbol, row.Symbol, StringComparison.OrdinalIgnoreCase));
+
+            if (existing is null)
+            {
+                _holdings.Add(new HoldingInput { Symbol = row.Symbol, Cost = row.Cost, Shares = row.Shares });
+            }
+            else
+            {
+                existing.Cost = row.Cost;
+                existing.Shares = row.Shares;
+            }
+        }
+
+        ImportRows.Clear();
+        OnPropertyChanged(nameof(HasImportCandidates));
+        ImportStatus = $"已导入 {rows.Count} 条持仓";
+        RebuildSymbols();
+        _requestSave();
+        _ = RefreshAsync();
+    }
+
+    private void CancelImport()
+    {
+        ImportRows.Clear();
+        OnPropertyChanged(nameof(HasImportCandidates));
+        ImportStatus = string.Empty;
+    }
+
+        // ==================== 涨停 / 异动推演 ====================
+    // ==================== 自选股 ====================
+
+    private readonly List<WatchItem> _watchItems = new();
+
+    /// <summary>载入自选（启动时由配置恢复）。</summary>
+    public void ApplyWatchItems(IEnumerable<WatchItem> items) => LoadWatchItems(items);
+
+    private void LoadWatchItems(IEnumerable<WatchItem> items)
+    {
+        _watchItems.Clear();
+        _watchItems.AddRange(items);
+
+        Watchlist.Clear();
+        foreach (var item in _watchItems)
+        {
+            Watchlist.Add(new WatchRow
+            {
+                Symbol = item.Symbol,
+                Name = item.Name,
+                AddedPrice = item.AddedPrice,
+                AddedAt = item.AddedAt,
+                Price = item.AddedPrice,
+            });
+        }
+
+        WatchStatus = _watchItems.Count == 0 ? "还没有自选，输入代码后点「加自选」" : $"自选 {_watchItems.Count} 只（不计入成本）";
+    }
+
+    /// <summary>导出当前自选，供保存配置。</summary>
+    public IReadOnlyList<WatchItem> ExportWatchItems() => _watchItems;
+
+    private async Task AddWatchAsync()
+    {
+        var text = (EditSymbol ?? string.Empty).Trim();
+        if (!SymbolParser.TryParse(text, out var info, out var error))
+        {
+            WatchStatus = error;
+            return;
+        }
+
+        if (_watchItems.Any(w => string.Equals(w.Symbol, info.TencentId, StringComparison.OrdinalIgnoreCase)))
+        {
+            WatchStatus = info.TencentId + " 已在自选里";
+            return;
+        }
+
+        double price = 0;
+        string name = info.Code;
+        try
+        {
+            var batch = await _realtime.FetchAsync(new[] { info }).ConfigureAwait(true);
+            if (batch.Quotes.TryGetValue(info.TencentId, out var quote))
+            {
+                price = quote.Price;
+                name = quote.Name;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("加自选取价失败", ex);
+        }
+
+        var item = new WatchItem
+        {
+            Symbol = info.TencentId,
+            Name = name,
+            AddedAt = DateTime.Now,
+            AddedPrice = price,
+        };
+
+        _watchItems.Add(item);
+        Watchlist.Add(new WatchRow
+        {
+            Symbol = item.Symbol,
+            Name = item.Name,
+            AddedPrice = item.AddedPrice,
+            AddedAt = item.AddedAt,
+            Price = price,
+        });
+
+        RebuildSymbols();
+        WatchStatus = $"已加入自选：{name} {info.Code} @ {price:0.00}（不计入成本）";
+        _requestSave();
+    }
+
+    private void RemoveWatch(object? parameter)
+    {
+        if (parameter is not WatchRow row)
+        {
+            return;
+        }
+
+        var item = _watchItems.FirstOrDefault(w => string.Equals(w.Symbol, row.Symbol, StringComparison.OrdinalIgnoreCase));
+        if (item is not null)
+        {
+            _watchItems.Remove(item);
+        }
+
+        Watchlist.Remove(row);
+        RebuildSymbols();
+        WatchStatus = $"已移出自选：{row.Name}";
+        _requestSave();
+    }
+
+    private async Task OpenWatchAsync(object? parameter)
+    {
+        if (parameter is not WatchRow row)
+        {
+            return;
+        }
+
+        await LoadDetailAsync(row.Symbol).ConfigureAwait(true);
+    }
+
+    /// <summary>用实时报价刷新自选价格。</summary>
+    private void ApplyWatchQuotes(RealtimeQuoteBatch batch)
+    {
+        foreach (var row in Watchlist)
+        {
+            if (batch.Quotes.TryGetValue(row.Symbol, out var quote))
+            {
+                row.Price = quote.Price;
+                if (!string.IsNullOrWhiteSpace(quote.Name))
+                {
+                    row.Name = quote.Name;
+                }
+            }
+        }
+    }
+    // ==================== AI 聊天（多轮 + 历史会话） ====================
+
+    private readonly List<AiChatSession> _sessions = new();
+
+    private AiChatSession? _currentSession;
+
+    private ChatHistoryStore? _chatStore;
+
+    private string _chatInput = string.Empty;
+
+    private bool _isChatBusy;
+
+    private ChatBubble? _streamingBubble;
+
+    /// <summary>当前会话的消息气泡。</summary>
+    public ObservableCollection<ChatBubble> ChatMessages { get; } = new();
+
+    /// <summary>历史会话列表。</summary>
+    public ObservableCollection<ChatSessionItem> ChatSessions { get; } = new();
+
+    /// <summary>当前选中的历史会话。</summary>
+    public ChatSessionItem? SelectedChatSession
+    {
+        get => _selectedChatSession;
+        set
+        {
+            if (SetProperty(ref _selectedChatSession, value) && value?.Session is { } session)
+            {
+                LoadSession(session);
+            }
+        }
+    }
+
+    private ChatSessionItem? _selectedChatSession;
+
+    /// <summary>输入框内容。</summary>
+    public string ChatInput
+    {
+        get => _chatInput;
+        set => SetProperty(ref _chatInput, value);
+    }
+
+    /// <summary>是否正在等待回答。</summary>
+    public bool IsChatBusy
+    {
+        get => _isChatBusy;
+        private set
+        {
+            if (SetProperty(ref _isChatBusy, value))
+            {
+                OnPropertyChanged(nameof(CanSendChat));
+            }
+        }
+    }
+
+    /// <summary>能否发送。</summary>
+    public bool CanSendChat => !IsChatBusy;
+
+    /// <summary>发送消息。</summary>
+    public AsyncRelayCommand SendChatCommand { get; private set; } = null!;
+
+    /// <summary>新建对话。</summary>
+    public RelayCommand NewChatCommand { get; private set; } = null!;
+
+    /// <summary>删除当前对话。</summary>
+    public RelayCommand DeleteChatCommand { get; private set; } = null!;
+
+    /// <summary>停止生成。</summary>
+    public RelayCommand CancelChatCommand { get; private set; } = null!;
+
+    /// <summary>载入历史会话。</summary>
+    public void LoadChatHistory()
+    {
+        var directory = _settingsDirectory();
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            return;
+        }
+
+        _chatStore = new ChatHistoryStore(directory);
+        _sessions.Clear();
+        _sessions.AddRange(_chatStore.Load());
+
+        ChatSessions.Clear();
+        foreach (var session in _sessions)
+        {
+            ChatSessions.Add(new ChatSessionItem(session));
+        }
+
+        if (_sessions.Count > 0)
+        {
+            _currentSession = _sessions[0];
+            LoadSession(_currentSession);
+        }
+    }
+
+    private void LoadSession(AiChatSession session)
+    {
+        _currentSession = session;
+        ChatMessages.Clear();
+        foreach (var message in session.Messages)
+        {
+            ChatMessages.Add(new ChatBubble(message.Role == "user", message.Content, message.At));
+        }
+
+        _selectedChatSession = ChatSessions.FirstOrDefault(s => s.Session.Id == session.Id);
+        OnPropertyChanged(nameof(SelectedChatSession));
+    }
+
+    private void StartNewChat()
+    {
+        var session = new AiChatSession { ProviderId = _aiSettings.ActiveId };
+        _currentSession = session;
+        ChatMessages.Clear();
+        _sessions.Insert(0, session);
+        ChatSessions.Insert(0, new ChatSessionItem(session));
+        _selectedChatSession = ChatSessions[0];
+        OnPropertyChanged(nameof(SelectedChatSession));
+    }
+
+    private void DeleteCurrentChat()
+    {
+        if (_currentSession is null)
+        {
+            return;
+        }
+
+        _sessions.Remove(_currentSession);
+        var item = ChatSessions.FirstOrDefault(s => s.Session.Id == _currentSession.Id);
+        if (item is not null)
+        {
+            ChatSessions.Remove(item);
+        }
+
+        SaveChatHistory();
+
+        if (_sessions.Count > 0)
+        {
+            LoadSession(_sessions[0]);
+        }
+        else
+        {
+            StartNewChat();
+        }
+    }
+
+    private void SaveChatHistory()
+    {
+        _chatStore?.Save(_sessions.Where(s => s.Messages.Count > 0));
+    }
+
+    private async Task SendChatAsync()
+    {
+        var text = (ChatInput ?? string.Empty).Trim();
+        if (text.Length == 0 || IsChatBusy)
+        {
+            return;
+        }
+
+        if (_currentSession is null)
+        {
+            StartNewChat();
+        }
+
+        var provider = _selectedAiProvider ?? _aiSettings.Active;
+        if (string.IsNullOrWhiteSpace(provider.ApiKey)
+            && !provider.BaseUrl.Contains("127.0.0.1")
+            && !provider.BaseUrl.Contains("localhost"))
+        {
+            AiStatus = "请先在「设置 → AI 分析」里填写 Key";
+            return;
+        }
+
+        var session = _currentSession!;
+        session.ProviderId = provider.Id;
+
+        // 首轮把持仓上下文塞进去，后面沿用它
+        if (!session.ContextInjected)
+        {
+            session.Messages.Add(new AiChatMessage
+            {
+                Role = "user",
+                Content = BuildContextMessage(),
+                At = DateTime.Now,
+            });
+            session.ContextInjected = true;
+        }
+
+        session.Messages.Add(new AiChatMessage { Role = "user", Content = text, At = DateTime.Now });
+        session.RefreshTitle();
+        ChatMessages.Add(new ChatBubble(true, text, DateTime.Now));
+        ChatInput = string.Empty;
+
+        var reply = new ChatBubble(false, string.Empty, DateTime.Now);
+        _streamingBubble = reply;
+        ChatMessages.Add(reply);
+
+        IsChatBusy = true;
+        using var cts = new CancellationTokenSource();
+        _chatCts = cts;
+        AiStatus = $"正在回答 · {provider.Name} · {provider.Model} …";
+
+        try
+        {
+            var messages = new List<AiChatMessage>
+            {
+                new() { Role = "system", Content = _aiSettings.SystemPrompt },
+            };
+            messages.AddRange(session.Messages.TakeLast(20));
+
+            var result = await _ai.CompleteChatStreamingAsync(
+                provider,
+                messages,
+                delta => reply.Append(delta),
+                cts.Token).ConfigureAwait(true);
+
+            if (result.Ok)
+            {
+                session.Messages.Add(new AiChatMessage { Role = "assistant", Content = result.Text, At = DateTime.Now });
+                session.UpdatedAt = DateTime.Now;
+                AiStatus = $"已回答 · {result.LatencyMs / 1000d:0.0}s";
+                SaveChatHistory();
+            }
+            else
+            {
+                reply.Append("（失败：" + result.Error + "）");
+                AiStatus = "回答失败：" + result.Error;
+            }
+        }
+        catch (Exception ex)
+        {
+            reply.Append("（异常：" + ex.Message + "）");
+            AiStatus = "回答失败：" + ex.Message;
+            AppLog.Error("AI 对话失败", ex);
+        }
+        finally
+        {
+            IsChatBusy = false;
+            _streamingBubble = null;
+            _chatCts = null;
+        }
+    }
+
+    private CancellationTokenSource? _chatCts;
+
+    /// <summary>把当前持仓、均线、风险与选中文章整理成上下文。</summary>
+    /// <summary>刷新大盘环境（指数 + 板块 + 涨停），供 AI 使用。</summary>
+    private async Task RefreshOverviewAsync()
+    {
+        try
+        {
+            var indices = await _marketService.FetchIndicesAsync().ConfigureAwait(true);
+
+            if (_limitUp is null)
+            {
+                _limitUp = await new EastmoneyLimitUpSource().FetchAsync().ConfigureAwait(true);
+            }
+
+            if (_snapshot is not null && _turnover.Count == 0)
+            {
+                var ids = _snapshot.Holdings.Where(h => !h.HasError).Select(h => h.Symbol).ToList();
+                _turnover = await _turnoverService.FetchTurnoverAsync(ids).ConfigureAwait(true);
+            }
+            _overview = new MarketOverview
+            {
+                Indices = indices,
+                TotalAmount = indices
+                    .Where(i => i.Code is "000001" or "399106")
+                    .Sum(i => i.Amount),
+                SectorUp = Sectors.Count(s => s.IsUp),
+                SectorDown = Sectors.Count(s => !s.IsUp),
+                TopSectors = Sectors.Take(6).Select(s => new SectorQuote(string.Empty, s.Name, s.ChangePercent, 0, 0)).ToList(),
+                LimitUp = _limitUp?.Total ?? 0,
+                LimitFailed = _limitUp?.FailedTotal ?? 0,
+                MaxBoards = _limitUp?.Ladders.FirstOrDefault()?.Stocks.FirstOrDefault()?.Boards ?? 0,
+            };
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("大盘环境获取失败", ex);
+        }
+    }
+
+    private string BuildContextMessage()
+    {
+        if (_snapshot is null)
+        {
+            return "（目前没有持仓数据）";
+        }
+
+        var ma = new Dictionary<string, IReadOnlyDictionary<int, double?>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var holding in _snapshot.Holdings)
+        {
+            if (SymbolParser.TryParse(holding.Symbol, out var info, out _)
+                && _series.TryGetValue(info.TencentId, out var series)
+                && series.Bars.Count > 0)
+            {
+                var map = new Dictionary<int, double?>();
+                foreach (var period in new[] { 5, 10, 20, 60 })
+                {
+                    map[period] = series.Bars.Count >= period ? series.Bars.TakeLast(period).Average(b => b.Close) : null;
+                }
+
+                ma[holding.Symbol] = map;
+            }
+        }
+
+        var context = PortfolioPromptBuilder.Build(_snapshot, ma, _lastRisk, null, "以上是我的当前持仓与行情数据，接下来我会追问，请基于这些数据回答。", _overview, _turnover);
+        return context + BuildSelectedNewsBlock();
+    }
+    /// <summary>AI 分析结果（纯文本）。</summary>
+    public string AiResult
+    {
+        get => _aiResult;
+        private set
+        {
+            if (SetProperty(ref _aiResult, value))
+            {
+                OnPropertyChanged(nameof(HasAiResult));
+            }
+        }
+    }
+
+    /// <summary>是否有分析结果。</summary>
+    public bool HasAiResult => !string.IsNullOrWhiteSpace(_aiResult);
+
+    /// <summary>AI 状态行。</summary>
+    public string AiStatus
+    {
+        get => _aiStatus;
+        private set => SetProperty(ref _aiStatus, value);
+    }
+
+    /// <summary>是否正在请求。</summary>
+    public bool IsAiBusy
+    {
+        get => _isAiBusy;
+        private set
+        {
+            if (SetProperty(ref _isAiBusy, value))
+            {
+                OnPropertyChanged(nameof(AiButtonText), nameof(CanAnalyze));
+            }
+        }
+    }
+
+    /// <summary>分析按钮文字。</summary>
+    public string AiButtonText => IsAiBusy ? "分析中…" : "AI 分析持仓";
+
+    /// <summary>是否可点分析。</summary>
+    public bool CanAnalyze => !IsAiBusy;
+
+    /// <summary>分析当前持仓。</summary>
+    public AsyncRelayCommand AnalyzeCommand { get; private set; } = null!;
+
+    /// <summary>取消分析。</summary>
+    public RelayCommand CancelAiCommand { get; private set; } = null!;
+
+    /// <summary>由主视图模型注入 AI 配置。</summary>
+    public void ApplyAiSettings(AiSettings settings)
+    {
+        _aiSettings = settings;
+
+        AiProviders.Clear();
+        foreach (var provider in settings.Providers)
+        {
+            AiProviders.Add(provider);
+        }
+
+        _selectedAiProvider = settings.Active;
+        OnPropertyChanged(nameof(SelectedAiProvider));
+        OnPropertyChanged(nameof(AiProviderSummary));
+        LoadChatHistory();
+    }
+
+    /// <summary>把最近一次风险指标留给 AI 用。</summary>
+    public void SetLastRisk(RiskMetrics? metrics) => _lastRisk = metrics;
+
+    /// <summary>把任务指令作为一条消息发到对话里。</summary>
+    private async Task RunTaskInChatAsync(AiTaskTemplate? task)
+    {
+        if (task is null || IsChatBusy)
+        {
+            return;
+        }
+
+        ChatInput = $"请按「{task.Title}」的要求分析我的持仓。{task.Instruction}";
+        await SendChatAsync().ConfigureAwait(true);
+    }
+
+    private async Task AnalyzeAsync(AiTaskTemplate? task)
+    {
+        if (IsAiBusy)
+        {
+            return;
+        }
+
+        if (_snapshot is null || _snapshot.Holdings.Count == 0)
+        {
+            AiStatus = "还没有持仓数据，先刷新一次行情";
+            return;
+        }
+
+        var provider = _selectedAiProvider ?? _aiSettings.Active;
+        if (string.IsNullOrWhiteSpace(provider.ApiKey) && !provider.BaseUrl.Contains("127.0.0.1") && !provider.BaseUrl.Contains("localhost"))
+        {
+            AiStatus = $"请先在「设置 → AI 分析」里填写 {provider.Name} 的 API Key";
+            return;
+        }
+
+        _aiCts = new CancellationTokenSource();
+        IsAiBusy = true;
+        _aiTaskTitle = task?.Title ?? "AI 分析持仓";
+        AiStatus = $"正在执行「{_aiTaskTitle}」· {provider.Name} · {provider.Model} …";
+
+        try
+        {
+            var ma = new Dictionary<string, IReadOnlyDictionary<int, double?>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var holding in _snapshot.Holdings)
+            {
+                if (SymbolParser.TryParse(holding.Symbol, out var info, out _)
+                    && _series.TryGetValue(info.TencentId, out var series)
+                    && series.Bars.Count > 0)
+                {
+                    var map = new Dictionary<int, double?>();
+                    foreach (var period in new[] { 5, 10, 20, 60 })
+                    {
+                        map[period] = series.Bars.Count >= period
+                            ? series.Bars.TakeLast(period).Average(b => b.Close)
+                            : null;
+                    }
+
+                    ma[holding.Symbol] = map;
+                }
+            }
+
+            var prompt = PortfolioPromptBuilder.Build(_snapshot, ma, _lastRisk, null, task?.Instruction) + BuildSelectedNewsBlock();
+            var buffer = new System.Text.StringBuilder();
+            var result = await _ai.CompleteStreamingAsync(
+                provider,
+                _aiSettings.SystemPrompt,
+                prompt,
+                delta =>
+                {
+                    buffer.Append(delta);
+                    AiResult = buffer.ToString();
+                    AiStatus = $"{_aiTaskTitle} · 正在接收（{buffer.Length} 字）…";
+                },
+                _aiCts.Token).ConfigureAwait(true);
+
+            if (result.Ok)
+            {
+                AiResult = result.Text;
+                AiStatus = $"{_aiTaskTitle} · {provider.Name} · {result.LatencyMs / 1000d:0.0}s · {DateTime.Now:HH:mm:ss}";
+            }
+            else
+            {
+                AiStatus = "分析失败：" + result.Error;
+            }
+        }
+        catch (Exception ex)
+        {
+            AiStatus = "分析失败：" + ex.Message;
+            AppLog.Error("AI 分析失败", ex);
+        }
+        finally
+        {
+            IsAiBusy = false;
+            _aiCts?.Dispose();
+            _aiCts = null;
+        }
+    }
+    // ==================== 盘口 & 相关文章 ====================
+
+    private readonly EastmoneyNewsSource _newsSource = new();
+
+    private bool _isNewsBusy;
+
+    /// <summary>盘口五档（卖五→买五）。</summary>
+    public ObservableCollection<BookRow> OrderBook { get; } = new();
+
+    private string _orderBookStatus = "等待行情";
+
+    /// <summary>盘口状态。</summary>
+    public string OrderBookStatus
+    {
+        get => _orderBookStatus;
+        private set => SetProperty(ref _orderBookStatus, value);
+    }
+
+    /// <summary>与当前详情标的相关的资讯。</summary>
+    public ObservableCollection<NewsRow> NewsList { get; } = new();
+
+    private string _newsStatus = "选中一只标的即可加载相关文章";
+
+    /// <summary>资讯状态。</summary>
+    public string NewsStatus
+    {
+        get => _newsStatus;
+        private set => SetProperty(ref _newsStatus, value);
+    }
+
+    /// <summary>资讯是否加载中。</summary>
+    public bool IsNewsBusy
+    {
+        get => _isNewsBusy;
+        private set => SetProperty(ref _isNewsBusy, value);
+    }
+
+    /// <summary>刷新相关文章。</summary>
+    public AsyncRelayCommand RefreshNewsCommand { get; private set; } = null!;
+
+    /// <summary>全选 / 取消全选文章。</summary>
+    public RelayCommand SelectAllNewsCommand { get; private set; } = null!;
+
+    private bool _allNewsSelected;
+
+    /// <summary>全选状态（按钮文案用）。</summary>
+    public string SelectAllNewsText => _allNewsSelected ? "取消全选" : "全选";
+
+    /// <summary>打开文章链接。</summary>
+    public RelayCommand OpenNewsCommand { get; private set; } = null!;
+
+    /// <summary>用当前选中标的的报价重建盘口。</summary>
+    private void ApplyOrderBook(RealtimeQuote? quote)
+    {
+        OrderBook.Clear();
+
+        if (quote is null || (quote.Bids.Count == 0 && quote.Asks.Count == 0))
+        {
+            OrderBookStatus = "无盘口数据（非交易时段或指数无档位）";
+            return;
+        }
+
+        var maxVolume = quote.Asks.Concat(quote.Bids).Select(b => b.Volume).DefaultIfEmpty(1d).Max();
+
+        for (var i = quote.Asks.Count - 1; i >= 0; i--)
+        {
+            var level = quote.Asks[i];
+            OrderBook.Add(BookRow.From(level, $"卖{i + 1}", true, maxVolume));
+        }
+
+        for (var i = 0; i < quote.Bids.Count; i++)
+        {
+            var level = quote.Bids[i];
+            OrderBook.Add(BookRow.From(level, $"买{i + 1}", false, maxVolume));
+        }
+
+        OrderBookStatus = $"{quote.Time:HH:mm:ss} · 卖{quote.Asks.Count}档 / 买{quote.Bids.Count}档";
+    }
+
+    private async Task LoadNewsAsync(string symbol, string keyword)
+    {
+        if (IsNewsBusy)
+        {
+            return;
+        }
+
+        IsNewsBusy = true;
+        NewsStatus = "正在加载 " + keyword + " 的相关文章…";
+
+        try
+        {
+            var items = await _newsSource.SearchAsync(keyword, 12).ConfigureAwait(true);
+            NewsList.Clear();
+            foreach (var item in items)
+            {
+                NewsList.Add(new NewsRow { Item = item });
+            }
+
+            NewsStatus = items.Count == 0
+                ? "没有找到相关文章（可换个关键词或稍后再试）"
+                : $"{keyword} · 最近 {items.Count} 条 · 勾选后会作为 AI 分析参考";
+        }
+        catch (Exception ex)
+        {
+            NewsStatus = "加载失败：" + ex.Message;
+            AppLog.Error("加载资讯失败", ex);
+        }
+        finally
+        {
+            IsNewsBusy = false;
+        }
+    }
+
+    private void ToggleSelectAllNews()
+    {
+        _allNewsSelected = !_allNewsSelected;
+        foreach (var row in NewsList)
+        {
+            row.IsSelected = _allNewsSelected;
+        }
+
+        OnPropertyChanged(nameof(SelectAllNewsText));
+    }
+
+    private void OpenNews(object? parameter)
+    {
+        var row = parameter as NewsRow ?? NewsList.FirstOrDefault();
+        if (row is null || string.IsNullOrWhiteSpace(row.Item.Url))
+        {
+            return;
+        }
+
+        try
+        {
+            if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(row.Item.Url)
+                {
+                    UseShellExecute = true,
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("打开文章失败", ex);
+        }
+    }
+
+    /// <summary>详情标的切换后补拉盘口与相关文章（失败不影响 K 线）。</summary>
+    /// <summary>查当前标的所属板块（东财 f127），并匹配板块涨幅。</summary>
+    private async Task RefreshStockSectorAsync(SymbolInfo info)
+    {
+        try
+        {
+            var market = info.TencentId.StartsWith("sh", StringComparison.OrdinalIgnoreCase) ? "1" : "0";
+            var url = $"https://push2.eastmoney.com/api/qt/stock/get?secid={market}.{info.Code}&fields=f127,f128,f140";
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
+            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 StockLab/1.0");
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Referer", "https://quote.eastmoney.com/");
+
+            var body = await client.GetStringAsync(url).ConfigureAwait(true);
+            var node = System.Text.Json.Nodes.JsonNode.Parse(body);
+            var industry = node?["data"]?["f127"]?.GetValue<string>();
+            var leader = node?["data"]?["f128"]?.GetValue<string>();
+
+            if (string.IsNullOrWhiteSpace(industry))
+            {
+                StockSectorText = string.Empty;
+                return;
+            }
+
+            var matched = _sectorAll.FirstOrDefault(s => industry.Contains(s.Name) || s.Name.Contains(industry));
+            var suffix = matched is not null ? $" · 板块 {matched.ChangeText}" : string.Empty;
+            var leaderText = string.IsNullOrWhiteSpace(leader) ? string.Empty : $" · 领涨 {leader}";
+            StockSectorText = $"{info.Code} 所属：{industry}{suffix}{leaderText}";
+        }
+        catch (Exception)
+        {
+            StockSectorText = string.Empty;
+        }
+    }
+    private async Task RefreshDetailExtrasAsync(SymbolInfo info)
+    {
+        try
+        {
+            var batch = await _realtime.FetchAsync(new[] { info }).ConfigureAwait(true);
+            if (batch.Quotes.TryGetValue(info.TencentId, out var quote))
+            {
+                _lastDetailQuote = quote;
+                ApplyOrderBook(quote);
+                ApplyTodayBarFromQuote();
+                ApplyOrderBookStats(quote);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("加载盘口失败", ex);
+            OrderBookStatus = "盘口加载失败";
+        }
+
+        await RefreshNewsAsync().ConfigureAwait(true);
+        await RefreshStockSectorAsync(info).ConfigureAwait(true);
+    }
+    // ==================== 今日热门板块 ====================
+
+    private readonly EastmoneySectorSource _sectorSource = new();
+
+    private readonly MarketOverviewService _marketService = new();
+
+    private readonly MarketOverviewService _turnoverService = new();
+
+    private MarketOverview? _overview;
+
+    private LimitUpSnapshot? _limitUp;
+
+    private IReadOnlyDictionary<string, TurnoverInfo> _turnover =
+        new Dictionary<string, TurnoverInfo>(StringComparer.OrdinalIgnoreCase);
+
+    private string _sectorStatus = "正在加载板块行情…";
+
+    private bool _isSectorBusy;
+
+    /// <summary>自选股（不计入成本，单独跟踪）。</summary>
+    public ObservableCollection<WatchRow> Watchlist { get; } = new();
+
+    /// <summary>自选提示（加入/删除反馈）。</summary>
+    private string _watchStatus = string.Empty;
+
+    public string WatchStatus
+    {
+        get => _watchStatus;
+        private set => SetProperty(ref _watchStatus, value);
+    }
+
+    /// <summary>把左侧输入框的代码加入自选。</summary>
+    public AsyncRelayCommand AddWatchCommand { get; private set; } = null!;
+
+    /// <summary>移除自选。</summary>
+    public RelayCommand RemoveWatchCommand { get; private set; } = null!;
+
+    /// <summary>看自选的详情（K 线 + 盘口 + 文章 + 板块）。</summary>
+    public AsyncRelayCommand OpenWatchCommand { get; private set; } = null!;
+
+    /// <summary>热门板块（涨幅榜 + 跌幅榜）。</summary>
+    public ObservableCollection<SectorRow> Sectors { get; } = new();
+    private string _sectorSortMode = "up";
+
+    public string SectorSortMode
+    {
+        get => _sectorSortMode;
+        set
+        {
+            if (SetProperty(ref _sectorSortMode, value))
+            {
+                SortSectors();
+            }
+        }
+    }
+
+    /// <summary>Top 3 sectors for the headline row.</summary>
+    public ObservableCollection<SectorRow> TopSectors { get; } = new();
+
+    private string _stockSectorText = string.Empty;
+
+    public string StockSectorText
+    {
+        get => _stockSectorText;
+        private set => SetProperty(ref _stockSectorText, value);
+    }
+
+    private readonly List<SectorQuote> _sectorAll = new();
+
+    private void SortSectors()
+    {
+        var snapshot = _sectorAll.ToList();
+        List<SectorQuote> sorted;
+        if (_sectorSortMode == "down")
+        {
+            sorted = snapshot.OrderBy(s => s.ChangePercent).ToList();
+        }
+        else if (_sectorSortMode == "amount")
+        {
+            sorted = snapshot.OrderByDescending(s => s.Amount).ToList();
+        }
+        else
+        {
+            sorted = snapshot.OrderByDescending(s => s.ChangePercent).ToList();
+        }
+
+        var max = snapshot.Count == 0 ? 1d : snapshot.Max(s => Math.Abs(s.ChangePercent));
+
+        Sectors.Clear();
+        TopSectors.Clear();
+        for (var i = 0; i < sorted.Count; i++)
+        {
+            var row = SectorRow.From(sorted[i], max);
+            Sectors.Add(row);
+            if (i < 3)
+            {
+                TopSectors.Add(row);
+            }
+        }
+    }
+    /// <summary>涨停梯队（高板在前）。</summary>
+    public ObservableCollection<LadderRow> Ladders { get; } = new();
+
+    /// <summary>涨停概况文本。</summary>
+    public string LadderStatus => _limitUp is null || _limitUp.Total == 0
+        ? "暂无涨停数据"
+        : $"{_limitUp.Date} · 涨停 {_limitUp.Total} 家 / 炸板 {_limitUp.FailedTotal} 家";
+
+    /// <summary>板块状态。</summary>
+    public string SectorStatus
+    {
+        get => _sectorStatus;
+        private set => SetProperty(ref _sectorStatus, value);
+    }
+
+    /// <summary>刷新板块。</summary>
+    public AsyncRelayCommand RefreshSectorsCommand { get; private set; } = null!;
+
+    /// <summary>切换板块排序（up / down / amount）。</summary>
+    public RelayCommand SetSectorSortCommand { get; private set; } = null!;
+
+    /// <summary>把上次成功的板块行情落到配置目录，接口限流时兜底。</summary>
+    private void SaveSectorCache(IReadOnlyList<SectorQuote> list)
+    {
+        try
+        {
+            var directory = _settingsDirectory();
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(directory);
+            var json = System.Text.Json.JsonSerializer.Serialize(list);
+            File.WriteAllText(Path.Combine(directory, "sector-cache.json"), json);
+        }
+        catch (Exception)
+        {
+            // 缓存失败不影响主流程
+        }
+    }
+
+    private List<SectorQuote> LoadSectorCache()
+    {
+        try
+        {
+            var directory = _settingsDirectory();
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                return new List<SectorQuote>();
+            }
+
+            var file = Path.Combine(directory, "sector-cache.json");
+            if (!File.Exists(file))
+            {
+                return new List<SectorQuote>();
+            }
+
+            return System.Text.Json.JsonSerializer.Deserialize<List<SectorQuote>>(File.ReadAllText(file))
+                ?? new List<SectorQuote>();
+        }
+        catch (Exception)
+        {
+            return new List<SectorQuote>();
+        }
+    }
+    private async Task RefreshSectorsAsync()
+    {
+        if (_isSectorBusy)
+        {
+            return;
+        }
+
+        _isSectorBusy = true;
+        SectorStatus = "正在加载板块行情…";
+
+        try
+        {
+            var list = await _sectorSource.FetchAsync(9).ConfigureAwait(true);
+            Sectors.Clear();
+
+            if (list.Count == 0)
+            {
+                var cached = LoadSectorCache();
+                if (cached.Count > 0)
+                {
+                    Sectors.Clear();
+                    var maxCached = cached.Max(s => Math.Abs(s.ChangePercent));
+                    foreach (var item in cached.OrderByDescending(s => s.ChangePercent))
+                    {
+                        Sectors.Add(SectorRow.From(item, maxCached));
+                    }
+
+                    SectorStatus = $"{DateTime.Now:HH:mm:ss} · 接口限流，显示上次缓存 · {(EastmoneySectorSource.LastError ?? "无响应")}";
+                }
+                else
+                {
+                    SectorStatus = "板块获取失败：" + (EastmoneySectorSource.LastError ?? "接口未返回数据");
+                }
+                return;
+                return;
+            }
+
+            var max = list.Max(s => Math.Abs(s.ChangePercent));
+            foreach (var item in list.OrderByDescending(s => s.ChangePercent))
+            {
+                Sectors.Add(SectorRow.From(item, max));
+            }
+
+            SaveSectorCache(list);
+            var up = list.Count(s => s.IsUp);
+            SectorStatus = $"{DateTime.Now:HH:mm:ss} · 涨 {up} / 跌 {list.Count - up} · 行业板块";
+        }
+        catch (Exception ex)
+        {
+            SectorStatus = "板块加载失败：" + ex.Message;
+            AppLog.Error("加载板块失败", ex);
+        }
+        finally
+        {
+            _isSectorBusy = false;
+        }
+    }
+    /// <summary>盘口明细文本（委比 / 外内盘 / 量比 / 换手 / 振幅）。</summary>
+    public ObservableCollection<BookStat> BookStats { get; } = new();
+
+    /// <summary>用最新报价刷新盘口明细。</summary>
+    private void ApplyOrderBookStats(RealtimeQuote? quote)
+    {
+        BookStats.Clear();
+        if (quote is null)
+        {
+            return;
+        }
+
+        var bidVolume = quote.Bids.Sum(b => b.Volume);
+        var askVolume = quote.Asks.Sum(a => a.Volume);
+        var total = bidVolume + askVolume;
+        var weiBi = total > 1e-9 ? (bidVolume - askVolume) / total * 100d : 0d;
+
+        BookStats.Add(new BookStat("委比", weiBi.ToString("+0.0;-0.0;0.0") + "%", weiBi >= 0));
+        BookStats.Add(new BookStat("外盘", Common.Format.AmountShort(quote.OuterVolume) + "手", true));
+        BookStats.Add(new BookStat("内盘", Common.Format.AmountShort(quote.InnerVolume) + "手", false));
+        BookStats.Add(new BookStat("量比", quote.VolumeRatio.ToString("0.00"), quote.VolumeRatio >= 1));
+        BookStats.Add(new BookStat("换手", quote.TurnoverRate.ToString("0.00") + "%", quote.TurnoverRate >= 3));
+        BookStats.Add(new BookStat("振幅", quote.Amplitude.ToString("0.00") + "%", quote.Amplitude >= 5));
+        BookStats.Add(new BookStat("涨停", quote.LimitUp > 0 ? quote.LimitUp.ToString("0.00") : "--", true));
+        BookStats.Add(new BookStat("跌停", quote.LimitDown > 0 ? quote.LimitDown.ToString("0.00") : "--", false));
+    }
+    /// <summary>刷新当前详情标的的相关文章。</summary>
+    private async Task RefreshNewsAsync()
+    {
+        if (string.IsNullOrEmpty(_detailSymbol))
+        {
+            return;
+        }
+
+        var title = DetailTitle;
+        var space = title.IndexOf(' ');
+        var keyword = space > 0 ? title[..space] : title;
+        if (string.IsNullOrWhiteSpace(keyword))
+        {
+            keyword = _detailSymbol;
+        }
+
+        await LoadNewsAsync(_detailSymbol, keyword).ConfigureAwait(true);
+    }
+    /// <summary>AI 分析时可附带的文章摘要。</summary>
+    private string BuildSelectedNewsBlock()
+    {
+        var selected = NewsList.Where(n => n.IsSelected).Take(8).ToList();
+        if (selected.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var builder = new System.Text.StringBuilder();
+        builder.AppendLine();
+        builder.AppendLine("【用户选中的参考文章（只作背景，不要当成事实断言）】");
+        foreach (var row in selected)
+        {
+            builder.AppendLine($"- {row.Item.Time:yyyy-MM-dd} {row.Item.Media}：{row.Item.Title}｜{row.Item.Summary}");
+        }
+
+        return builder.ToString();
+    }
+    /// <summary>设置实时行情源优先级（id 列表，靠前的先用）。</summary>
+    public void SetRealtimePriority(IReadOnlyList<string> ids) => _realtime.SetPriority(ids);
 
     /// <summary>开始 / 停止监测。</summary>
     private void ToggleMonitor()
@@ -1675,6 +3066,8 @@ public class PortfolioViewModel : ViewModelBase
 
     private BarSeries? _detailSeries;
 
+    private RealtimeQuote? _lastDetailQuote;
+
     private readonly MoneyFlowService _moneyFlow = new();
 
     private void BuildDetailOptions()
@@ -1700,6 +3093,7 @@ public class PortfolioViewModel : ViewModelBase
         }
 
         _detailSymbol = info.TencentId;
+        _ = RefreshDetailExtrasAsync(info);
         var holding = _holdings.FirstOrDefault(h =>
             string.Equals(h.Symbol, info.TencentId, StringComparison.OrdinalIgnoreCase));
 
@@ -1725,8 +3119,56 @@ public class PortfolioViewModel : ViewModelBase
         _ = LoadMoneyFlowAsync(info);
     }
 
+    /// <summary>
+    /// 日线数据常常缺当天（收盘后才有），用实时报价补一根当日 K 线，
+    /// 这样当天也有量柱，且能一天一天往前后翻。
+    /// </summary>
+    /// <summary>
+    /// 日线数据常常缺当天（收盘后才有），用实时报价补一根当日 K 线，
+    /// 这样当天也有量柱，且能一天一天往前后翻。
+    /// </summary>
+    /// <summary>拿到最新报价后，把当日那根 K 线补上并重绘（幂等）。</summary>
+    private void ApplyTodayBarFromQuote()
+    {
+        if (_detailSeries is null || _lastDetailQuote is null)
+        {
+            return;
+        }
+        if (_lastDetailQuote.PrevClose > 0 && _detailSeries is not null)
+        {
+            UpdateLimitUpAnalysis(_detailSeries.Symbol, _detailSeries.Name, _lastDetailQuote.PrevClose);
+        }
+
+
+        var next = BarMerger.AppendQuoteBarIfMissing(_detailSeries, _lastDetailQuote);
+        if (next.Bars.Count == _detailSeries.Bars.Count)
+        {
+            return;
+        }
+
+        _detailSeries = next;
+        RenderDetail(next);
+    }
+    /// <summary>日线缺当日时用实时报价补一根（幂等）。</summary>
+    public static BarSeries AppendTodayBarIfMissing(BarSeries series, RealtimeQuote? quote) =>
+        BarMerger.AppendQuoteBarIfMissing(series, quote);
     private void RenderDetail(BarSeries series)
     {
+        if (_lastDetailQuote is { PrevClose: > 0 } limitQuote
+            && string.Equals(limitQuote.Symbol, series.Symbol, StringComparison.OrdinalIgnoreCase))
+        {
+            UpdateLimitUpAnalysis(series.Symbol, series.Name, limitQuote.PrevClose);
+        }
+
+        // 渲染入口统一补齐当日 K 线：无论行情先到还是日线先到，图里都要有今天
+        if (_lastDetailQuote is { } todayQuote
+            && string.Equals(todayQuote.Symbol, series.Symbol, StringComparison.OrdinalIgnoreCase))
+        {
+            series = BarMerger.AppendQuoteBarIfMissing(series, todayQuote);
+            _detailSeries = series;
+        }
+
+
         var bars = series.Bars;
         var days = DetailRangeDays;
         IReadOnlyList<Bar> slice = days > 0 && bars.Count > days
@@ -1742,6 +3184,7 @@ public class PortfolioViewModel : ViewModelBase
         var maLabel = periods.Count > 0 ? string.Join(" / ", periods.Select(p => $"MA{p}")) : "未选均线";
         DetailSubtitle = $"{rangeLabel} · {slice.Count} 个交易日 · {maLabel}";
         DetailStatusText = string.Empty;
+
     }
 
     private async Task LoadMoneyFlowAsync(SymbolInfo info)

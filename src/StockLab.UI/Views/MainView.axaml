@@ -70,7 +70,10 @@
                         <Button Classes="Nav"
                                 Classes.active="{Binding IsBacktestPage}"
                                 Command="{Binding ShowBacktestCommand}"
-                                Content="回测分析" />
+                                Content="回测分析" />                        <Button Classes="Nav"
+                                Classes.active="{Binding IsSettingsPage}"
+                                Command="{Binding ShowSettingsCommand}"
+                                Content="设置" />
                     </StackPanel>
                 </Border>
 
@@ -977,6 +980,10 @@
         </Grid>
 
         <!--  持仓总览页  -->
+                <Panel IsVisible="{Binding IsSettingsPage}">
+            <views:SettingsView DataContext="{Binding Settings}" />
+        </Panel>
+
         <ContentControl Content="{Binding Portfolio}" IsVisible="{Binding IsPortfolioPage}">
             <ContentControl.ContentTemplate>
                 <DataTemplate x:DataType="vm:PortfolioViewModel">

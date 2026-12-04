@@ -26,6 +26,14 @@ internal static class Program
     {
         ConfigureLogging();
 
+        // 单实例：已经在跑就不再开第二个进程，只把前一个唤醒到前台
+        if (!SingleInstance.TryAcquire(() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                StockLab.UI.Views.MonitorHost.WakeUp())))
+        {
+            Log.Information("检测到已有实例，已发送唤醒信号并退出");
+            return;
+        }
+
         try
         {
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
@@ -36,6 +44,7 @@ internal static class Program
         }
         finally
         {
+            SingleInstance.Release();
             Log.CloseAndFlush();
         }
     }

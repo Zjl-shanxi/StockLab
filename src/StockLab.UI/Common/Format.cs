@@ -78,4 +78,35 @@ public static class Format
     /// <summary>短日期，用于图表横轴。</summary>
     public static string ShortDate(DateTime value, bool byMonth) =>
         value.ToString(byMonth ? "yyyy-MM" : "MM-dd", CultureInfo.InvariantCulture);
+    /// <summary>金额按量级缩写：1.23亿 / 4567万 / 89.0万 / 1234。</summary>
+    public static string AmountShort(double value)
+    {
+        var abs = Math.Abs(value);
+        var sign = value < 0 ? "-" : string.Empty;
+
+        if (abs >= 1e8)
+        {
+            return sign + (abs / 1e8).ToString("0.00") + "亿";
+        }
+
+        if (abs >= 1e7)
+        {
+            return sign + (abs / 1e7).ToString("0.0") + "千万";
+        }
+
+        if (abs >= 1e6)
+        {
+            return sign + (abs / 1e6).ToString("0.0") + "百万";
+        }
+
+        if (abs >= 1e4)
+        {
+            return sign + (abs / 1e4).ToString("0.0") + "万";
+        }
+
+        return sign + abs.ToString("N0");
+    }
+
+    /// <summary>手数按量级缩写。</summary>
+    public static string VolumeShort(double value) => AmountShort(value) + "手";
 }

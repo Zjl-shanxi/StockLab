@@ -9,6 +9,9 @@
 namespace StockLab.Core.Models;
 
 /// <summary>一条实时行情快照（盘中最新价）。</summary>
+/// <summary>盘口一档（价格 + 手数）。</summary>
+public readonly record struct BookLevel(double Price, double Volume);
+
 public sealed class RealtimeQuote
 {
     /// <summary>统一代码，如 sh600519。</summary>
@@ -37,6 +40,36 @@ public sealed class RealtimeQuote
 
     /// <summary>成交额（元）。</summary>
     public double Amount { get; init; }
+
+    /// <summary>外盘（主动买，手）。</summary>
+    public double OuterVolume { get; init; }
+
+    /// <summary>内盘（主动卖，手）。</summary>
+    public double InnerVolume { get; init; }
+
+    /// <summary>换手率（%）。</summary>
+    public double TurnoverRate { get; init; }
+
+    /// <summary>振幅（%）。</summary>
+    public double Amplitude { get; init; }
+
+    /// <summary>量比。</summary>
+    public double VolumeRatio { get; init; }
+
+    /// <summary>涨停价。</summary>
+    public double LimitUp { get; init; }
+
+    /// <summary>跌停价。</summary>
+    public double LimitDown { get; init; }
+
+    /// <summary>流通市值（元）。</summary>
+    public double FloatMarketCap { get; init; }
+
+    /// <summary>买五档（买一在前）。</summary>
+    public IReadOnlyList<BookLevel> Bids { get; init; } = Array.Empty<BookLevel>();
+
+    /// <summary>卖五档（卖一在前）。</summary>
+    public IReadOnlyList<BookLevel> Asks { get; init; } = Array.Empty<BookLevel>();
 
     /// <summary>行情时间。</summary>
     public DateTime Time { get; init; }

@@ -305,6 +305,25 @@
         <Setter Property="FontSize" Value="12" />
     </Style>
 
+    <!--  表格区 tab：持仓 / 自选  -->
+    <Style Selector="TabControl">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="TabItem">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="14,6" />
+        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
+    </Style>
+    <Style Selector="TabItem:selected">
+        <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
+    </Style>
+    <!-- 聊天气泡：用户右侧、助手左侧 -->
+    <Style Selector="Border.userBubble">
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
+    </Style>
+
     <Style Selector="ComboBox">
         <Setter Property="FontSize" Value="12.5" />
         <Setter Property="MinHeight" Value="36" />

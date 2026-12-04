@@ -39,6 +39,40 @@ public sealed class RealtimeQuoteService
                    };
     }
 
+    private readonly List<string> _priority = new();
+
+    /// <summary>设置数据源优先级（id 列表，靠前的先用；未列出的排在后面）。</summary>
+    public void SetPriority(IEnumerable<string>? ids)
+    {
+        _priority.Clear();
+        if (ids is null)
+        {
+            return;
+        }
+
+        foreach (var id in ids)
+        {
+            if (!string.IsNullOrWhiteSpace(id) && !_priority.Contains(id))
+            {
+                _priority.Add(id);
+            }
+        }
+    }
+
+    /// <summary>当前排序后的数据源：优先级靠前的先发请求，其余作为备用同时竞速。</summary>
+    private List<IRealtimeQuoteSource> OrderedSources()
+    {
+        if (_priority.Count == 0)
+        {
+            return _sources;
+        }
+
+        var ordered = _sources
+            .OrderBy(s => _priority.IndexOf(s.Id) is var i && i >= 0 ? i : int.MaxValue)
+            .ToList();
+        return ordered;
+    }
+
     /// <summary>最近一次成功命中的数据平台名称。</summary>
     public string LastSourceName { get; private set; } = string.Empty;
 
@@ -95,7 +129,7 @@ public sealed class RealtimeQuoteService
 
         // 所有源同时发出请求，按返回先后取第一个有效结果
         var pending = new List<Task<(IRealtimeQuoteSource Source, RealtimeQuoteFetch? Fetch, string? Error, long Ms)>>();
-        foreach (var source in _sources)
+        foreach (var source in OrderedSources())
         {
             pending.Add(RunAsync(source, missing, cancellationToken));
         }

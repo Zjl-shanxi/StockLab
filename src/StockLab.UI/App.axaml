@@ -80,6 +80,20 @@
         <SolidColorBrush x:Key="ComboBoxForegroundPressed" Color="#FFFFFF" />
         <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#141A25" />
         <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#2A3446" />
+        <SolidColorBrush x:Key="ComboBoxDropDownForeground" Color="#E9EEF8" />
+        <SolidColorBrush x:Key="ComboBoxItemBackground" Color="Transparent" />
+        <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="#1B2230" />
+        <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#16233A" />
+        <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="#1B2740" />
+        <SolidColorBrush x:Key="ComboBoxItemForeground" Color="#E9EEF8" />
+        <SolidColorBrush x:Key="ComboBoxItemForegroundSelected" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="FlyoutPresenterBackground" Color="#12161F" />
+        <SolidColorBrush x:Key="FlyoutPresenterBorderBrush" Color="#232C3B" />
+        <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#12161F" />
+        <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="#232C3B" />
+        <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPointerOver" Color="#1B2230" />
+        <SolidColorBrush x:Key="ListBoxItemBackgroundPointerOver" Color="#1B2230" />
+        <SolidColorBrush x:Key="ListBoxItemBackgroundSelected" Color="#16233A" />
         <SolidColorBrush x:Key="ButtonBackground" Color="#1A2230" />
         <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#222C3D" />
         <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#2A3648" />
@@ -98,3 +112,4 @@
         <StyleInclude Source="avares://StockLab.UI/Styles/Theme.axaml" />
     </Application.Styles>
 </Application>
+

@@ -106,8 +106,32 @@ public static class DataProviderRegistry
     };
 
     /// <summary>参与自动降级的在线平台，按优先级排列。</summary>
-    public static IReadOnlyList<DataProviderInfo> AutoChain { get; } =
+    private static IReadOnlyList<DataProviderInfo> _autoChain =
         All.Where(x => x.Kind == DataProviderKind.Online && x.InAutoChain).ToArray();
+
+    /// <summary>自动链（按用户配置的优先级排序）。</summary>
+    public static IReadOnlyList<DataProviderInfo> AutoChain => _autoChain;
+
+    /// <summary>按 id 列表重排自动链：靠前的先用，未列出的保持原顺序排在后面。</summary>
+    public static void ApplyPriority(IEnumerable<string>? ids)
+    {
+        var order = new List<string>();
+        if (ids is not null)
+        {
+            foreach (var id in ids)
+            {
+                if (!string.IsNullOrWhiteSpace(id) && !order.Contains(id))
+                {
+                    order.Add(id);
+                }
+            }
+        }
+
+        _autoChain = All
+            .Where(x => x.Kind == DataProviderKind.Online && x.InAutoChain)
+            .OrderBy(x => order.IndexOf(x.Id) is var i && i >= 0 ? i : int.MaxValue)
+            .ToArray();
+    }
 
     /// <summary>可直接在界面选择的在线平台。</summary>
     public static IReadOnlyList<DataProviderInfo> OnlineChoices { get; } =

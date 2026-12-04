@@ -162,5 +162,5 @@ public partial class FloatingWindow : Window
         Close();
     }
 
-    private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
+    private void OnCloseClick(object? sender, RoutedEventArgs e) => MonitorHost.BackToMain();
 }

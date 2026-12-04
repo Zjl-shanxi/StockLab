@@ -205,6 +205,77 @@ public class ChartView : Control
 
     // ==================== 缩放 / 平移交互 ====================
 
+    /// <summary>可见区间变化（缩放 / 平移 / 复位后触发），参数为 (起点, 终点)。</summary>
+    public event EventHandler<(int Start, int End)>? ViewChanged;
+
+    private void RaiseViewChanged()
+    {
+        var range = GetVisibleRange(_count, _zoomBars, _panBars);
+        ViewChanged?.Invoke(this, range);
+    }
+
+    /// <summary>按「可见根数 + 右侧隐藏根数」算出可见区间，纯计算便于单测。</summary>
+    public static (int Start, int End) GetVisibleRange(int count, int zoomBars, int panBars)
+    {
+        if (count <= 0)
+        {
+            return (0, 0);
+        }
+
+        var visible = zoomBars <= 0 ? count : Math.Clamp(zoomBars, 1, count);
+        var end = Math.Max(1, count - Math.Clamp(panBars, 0, Math.Max(0, count - 1)));
+        var start = Math.Max(0, end - visible);
+        return (start, end);
+    }
+
+    /// <summary>整段视图往前/往后挪一根（delta = -1 前一日，+1 后一日）。</summary>
+    public void StepRecent(int delta)
+    {
+        if (_count <= 0)
+        {
+            return;
+        }
+
+        var visible = _zoomBars <= 0 ? _count : Math.Min(_zoomBars, _count);
+        var maxPan = Math.Max(0, _count - visible);
+        var next = Math.Clamp(_panBars - delta, 0, maxPan);
+        if (next == _panBars)
+        {
+            return;
+        }
+
+        _panBars = next;
+        InvalidateVisual();
+        RaiseViewChanged();
+    }
+
+    /// <summary>按钮放大：可见根数 ×0.8。</summary>
+    public void ZoomIn() => ZoomBy(0.8d);
+
+    /// <summary>按钮缩小：可见根数 ×1.25。</summary>
+    public void ZoomOut() => ZoomBy(1.25d);
+
+    private void ZoomBy(double factor)
+    {
+        if (_count <= 0)
+        {
+            return;
+        }
+
+        var current = _zoomBars <= 0 ? _count : _zoomBars;
+        var floor = Math.Min(12, _count);
+        var next = (int)Math.Round(current * factor);
+        next = Math.Clamp(next, floor, _count);
+        _zoomBars = next >= _count ? 0 : next;
+
+        var visible = _zoomBars <= 0 ? _count : _zoomBars;
+        var start = Math.Clamp(_viewStart, 0, Math.Max(0, _count - visible));
+        _panBars = Math.Max(0, _count - (start + visible));
+
+        InvalidateVisual();
+        RaiseViewChanged();
+    }
+
     /// <summary>复位到「显示全部」。</summary>
     public void ResetView()
     {
@@ -217,6 +288,13 @@ public class ChartView : Control
     public int VisibleBars => _zoomBars <= 0 ? _count : Math.Min(_zoomBars, _count);
 
     /// <inheritdoc />
+    /// <summary>数据或尺寸变化后主动同步一次可见区间（供量与图例联动）。</summary>
+    public void NotifyViewSettled()
+    {
+        InvalidateVisual();
+        RaiseViewChanged();
+    }
+
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);

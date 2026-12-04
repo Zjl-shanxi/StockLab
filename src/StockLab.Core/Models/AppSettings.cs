@@ -37,11 +37,26 @@ public class AppSettings
     /// <summary>自选股列表（保持用户添加顺序）。</summary>
     public List<WatchlistEntry> Watchlist { get; set; } = new();
 
+    /// <summary>自选股（只跟踪价格，不计入成本与盈亏）。</summary>
+    public List<WatchItem> WatchItems { get; set; } = new();
+
     /// <summary>上次使用的回测参数，启动时回填。</summary>
     public BacktestRequest? Parameters { get; set; }
 
     /// <summary>上次选择的数据平台标识；空字符串表示「自动」。</summary>
     public string ProviderId { get; set; } = string.Empty;
+
+    /// <summary>浮窗显示 / 隐藏的全局热键（空 = 不注册），如 Ctrl+Alt+F。</summary>
+    public string HotkeyToggleFloat { get; set; } = "Ctrl+Alt+F";
+
+    /// <summary>实时行情源优先级（id 列表，靠前的先用）。</summary>
+    public List<string> RealtimePriority { get; set; } = new();
+
+    /// <summary>日线数据源优先级（id 列表，靠前的先用）。</summary>
+    public List<string> DailyPriority { get; set; } = new();
+
+    /// <summary>AI 分析配置（服务商 / Key / 模型 / 提示词）。</summary>
+    public AiSettings Ai { get; set; } = new();
 
     /// <summary>页面卡片布局（排序 / 显隐）。</summary>
     public List<LayoutWidgetSetting> Layout { get; set; } = new();

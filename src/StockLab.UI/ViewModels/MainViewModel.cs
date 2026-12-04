@@ -28,6 +28,9 @@ public enum AppPage
 
     /// <summary>回测分析。</summary>
     Backtest = 1,
+
+    /// <summary>设置（快捷键 / 数据源优先级 / 外观）。</summary>
+    Settings = 2,
 }
 
 /// <summary>
@@ -159,7 +162,25 @@ public class MainViewModel : ViewModelBase
 
         ShowPortfolioCommand = new RelayCommand(_ => SetPage(AppPage.Portfolio));
         ShowBacktestCommand = new RelayCommand(_ => SetPage(AppPage.Backtest));
+        ShowSettingsCommand = new RelayCommand(_ => SetPage(AppPage.Settings));
         ToggleThemeCommand = new RelayCommand(_ => ToggleTheme());
+        Settings = new SettingsViewModel(
+            () => new AppSettings
+            {
+                HotkeyToggleFloat = _hotkeyToggleFloat,
+                RealtimePriority = _realtimePriority,
+                DailyPriority = _dailyPriority,
+            },
+            () =>
+            {
+                _hotkeyToggleFloat = Settings.HotkeyText;
+                _realtimePriority = Settings.RealtimePriority.Select(p => p.Id).ToList();
+                _dailyPriority = Settings.DailyPriority.Select(p => p.Id).ToList();
+                SaveSettings();
+            },
+            ids => Portfolio.SetRealtimePriority(ids),
+            () => _aiSettings,
+            () => SaveSettings());
 
         Portfolio = new PortfolioViewModel(() => SelectedSource, RequestSave, () => SettingsDirectory, _market);
         Portfolio.HoldingsChanged += (_, _) => SyncWatchlistFromHoldings(dropLegacyDefaults: false);
@@ -230,6 +251,9 @@ public class MainViewModel : ViewModelBase
     /// <summary>切换到「回测分析」页。</summary>
     public RelayCommand ShowBacktestCommand { get; }
 
+    /// <summary>切换到「设置」页。</summary>
+    public RelayCommand ShowSettingsCommand { get; }
+
     /// <summary>切换白天 / 黑夜主题。</summary>
     public RelayCommand ToggleThemeCommand { get; }
 
@@ -252,6 +276,22 @@ public class MainViewModel : ViewModelBase
     public PortfolioViewModel Portfolio { get; }
 
     /// <summary>当前页：持仓总览 / 回测分析。</summary>
+    /// <summary>当前是否设置页。</summary>
+    public bool IsSettingsPage => _activePage == AppPage.Settings;
+
+    /// <summary>设置页视图模型。</summary>
+    public SettingsViewModel Settings { get; }
+
+    /// <summary>热键（持久化）。</summary>
+    private string _hotkeyToggleFloat = "Ctrl+Alt+F";
+
+    private List<string> _realtimePriority = new();
+
+    private AiSettings _aiSettings = new();
+
+
+    private List<string> _dailyPriority = new();
+
     public bool IsPortfolioPage => _activePage == AppPage.Portfolio;
 
     public bool IsBacktestPage => _activePage == AppPage.Backtest;
@@ -269,7 +309,7 @@ public class MainViewModel : ViewModelBase
         }
 
         _activePage = page;
-        OnPropertyChanged(nameof(IsPortfolioPage), nameof(IsBacktestPage));
+        OnPropertyChanged(nameof(IsPortfolioPage), nameof(IsBacktestPage), nameof(IsSettingsPage));
 
         if (page == AppPage.Backtest && !HasResult)
         {
@@ -1142,6 +1182,19 @@ public class MainViewModel : ViewModelBase
     {
         // 先应用主题，避免首屏闪一下默认配色
         Portfolio.ApplyLayoutSettings(settings.Layout);
+
+        _hotkeyToggleFloat = string.IsNullOrWhiteSpace(settings.HotkeyToggleFloat) ? "Ctrl+Alt+F" : settings.HotkeyToggleFloat;
+        StockLab.UI.Common.GlobalHotkey.Start(_hotkeyToggleFloat, out var hotkeyMsg);
+        StockLab.UI.Common.PortfolioShortcuts.Status = hotkeyMsg;
+        _realtimePriority = settings.RealtimePriority ?? new List<string>();
+        _dailyPriority = settings.DailyPriority ?? new List<string>();
+        Portfolio.SetRealtimePriority(_realtimePriority);
+        _aiSettings = settings.Ai ?? new AiSettings();
+        _aiSettings.MergeDefaults();
+        Portfolio.ApplyAiSettings(_aiSettings);
+        Portfolio.ApplyWatchItems(settings.WatchItems ?? new List<WatchItem>());
+        Core.Data.DataProviderRegistry.ApplyPriority(_dailyPriority);
+        Settings.Reload();
         ThemeManager.Apply(settings.Theme);
         OnPropertyChanged(nameof(ThemeButtonText));
 
@@ -1321,7 +1374,12 @@ public class MainViewModel : ViewModelBase
             Parameters = parameters,
             ProviderId = SelectedSource?.ProviderId ?? string.Empty,
             Theme = ThemeManager.Current,
+            Ai = _aiSettings,
+            WatchItems = Portfolio.ExportWatchItems().ToList(),
             Layout = Portfolio.ExportLayout(),
+            HotkeyToggleFloat = _hotkeyToggleFloat,
+            RealtimePriority = _realtimePriority,
+            DailyPriority = _dailyPriority,
             Portfolio = Portfolio.CollectSettings(),
         };
 

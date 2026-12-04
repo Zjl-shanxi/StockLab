@@ -8,6 +8,7 @@
 
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using StockLab.UI.ViewModels;
@@ -28,7 +29,11 @@ public partial class PortfolioView : UserControl
     {
         InitializeComponent();
         SizeChanged += (_, e) => ApplyLayout(e.NewSize.Width);
-        Loaded += (_, _) => HookCardLayout();
+        Loaded += (_, _) =>
+        {
+            HookCardLayout();
+            HookChartView();
+        };
         DataContextChanged += (_, _) => HookCardLayout();
     }
 
@@ -132,7 +137,7 @@ public partial class PortfolioView : UserControl
 
     private static readonly string[] LeftCardIds = { "edit", "deviation", "fields", "quote" };
 
-    private static readonly string[] RightCardIds = { "header", "kpi", "table", "risk", "detail" };
+    private static readonly string[] RightCardIds = { "header", "kpi", "table", "watch", "risk", "book", "limitup", "research", "sector", "detail" };
 
     private List<Control>? _leftCards;
 
@@ -202,5 +207,106 @@ public partial class PortfolioView : UserControl
     }
 
     /// <summary>复位 K 线的缩放与平移。</summary>
+    private void OnChartViewChanged(object? sender, (int Start, int End) range)
+    {
+        if (VolumeHost is not null)
+        {
+            VolumeHost.CountHint = Math.Max(VolumeHost.CountHint, range.End);
+            VolumeHost.ViewStart = range.Start;
+            VolumeHost.ViewEnd = range.End;
+        }
+    }
+
+    private void OnPrevBarClick(object? sender, RoutedEventArgs e) => DetailChartView?.StepRecent(-1);
+
+    private void OnNextBarClick(object? sender, RoutedEventArgs e) => DetailChartView?.StepRecent(1);
+
+    private void OnZoomInClick(object? sender, RoutedEventArgs e) => DetailChartView?.ZoomIn();
+
+    private void OnZoomOutClick(object? sender, RoutedEventArgs e) => DetailChartView?.ZoomOut();
+
+    private void HookChartView()
+    {
+        if (DetailChartView is not null)
+        {
+            DetailChartView.ViewChanged += OnChartViewChanged;
+        }
+    }
+
     private void OnResetChartViewClick(object? sender, RoutedEventArgs e) => DetailChartView.ResetView();
+    /// <summary>
+    /// 内层列表（文章 / 对话）滚到边界时把滚轮事件吃掉，
+    /// 避免继续冒泡触发外层整页滚动，出现“联动滚动”。
+    /// </summary>
+    private void OnInnerScrollWheel(object? sender, PointerWheelEventArgs e)
+    {
+        e.Handled = true;
+    }
+    /// <summary>
+    /// 图表区域内的滚轮一律用于缩放，并吃掉事件，
+    /// 避免滚到边界后把页面整体滚走（之前只有局部区域能缩放就是这个原因）。
+    /// </summary>
+    private void OnChartAreaWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (DetailChartView is null)
+        {
+            return;
+        }
+
+        if (e.Delta.Y > 0)
+        {
+            DetailChartView.ZoomIn();
+        }
+        else if (e.Delta.Y < 0)
+        {
+            DetailChartView.ZoomOut();
+        }
+
+        e.Handled = true;
+    }
+    /// <summary>选择持仓截图 → 交给 AI 识别。</summary>
+    private async void OnImportImageClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not PortfolioViewModel viewModel || TopLevel.GetTopLevel(this) is not { } top)
+        {
+            return;
+        }
+
+        try
+        {
+            var files = await top.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+            {
+                Title = "选择持仓截图",
+                AllowMultiple = false,
+                FileTypeFilter = new[]
+                {
+                    new Avalonia.Platform.Storage.FilePickerFileType("图片")
+                    {
+                        Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp" },
+                    },
+                },
+            });
+
+            if (files.Count == 0)
+            {
+                return;
+            }
+
+            await using var stream = await files[0].OpenReadAsync();
+            using var memory = new System.IO.MemoryStream();
+            await stream.CopyToAsync(memory);
+
+            var name = files[0].Name ?? string.Empty;
+            var mime = name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)
+                ? "image/jpeg"
+                : name.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? "image/webp" : "image/png";
+
+            await viewModel.ImportFromImageAsync(memory.ToArray(), mime);
+        }
+        catch (Exception ex)
+        {
+            Common.AppLog.Error("导入截图失败", ex);
+        }
+    }
 }

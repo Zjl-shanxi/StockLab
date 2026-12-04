@@ -166,7 +166,42 @@ public sealed class TencentRealtimeSource : IRealtimeQuoteSource
             Volume = ToDouble(fields[IndexVolume]),
             Time = time,
             SourceName = "腾讯财经",
+            OuterVolume = ToDouble(fields.Length > 7 ? fields[7] : "0"),
+            InnerVolume = ToDouble(fields.Length > 8 ? fields[8] : "0"),
+            TurnoverRate = ToDouble(fields.Length > 38 ? fields[38] : "0"),
+            Amplitude = ToDouble(fields.Length > 43 ? fields[43] : "0"),
+            FloatMarketCap = ToDouble(fields.Length > 44 ? fields[44] : "0") * 1e8,
+            LimitUp = ToDouble(fields.Length > 47 ? fields[47] : "0"),
+            LimitDown = ToDouble(fields.Length > 48 ? fields[48] : "0"),
+            VolumeRatio = ToDouble(fields.Length > 49 ? fields[49] : "0"),
+            Bids = ReadBook(fields, 9),
+            Asks = ReadBook(fields, 19),
         };
+    }
+
+    /// <summary>读取五档盘口：价格与量交替，从 <paramref name="start"/> 开始。</summary>
+    private static List<BookLevel> ReadBook(string[] fields, int start)
+    {
+        var levels = new List<BookLevel>(5);
+        for (var i = 0; i < 5; i++)
+        {
+            var priceIndex = start + i * 2;
+            if (priceIndex + 1 >= fields.Length)
+            {
+                break;
+            }
+
+            var price = ToDouble(fields[priceIndex]);
+            var volume = ToDouble(fields[priceIndex + 1]);
+            if (price <= 0)
+            {
+                continue;
+            }
+
+            levels.Add(new BookLevel(price, volume));
+        }
+
+        return levels;
     }
 
     private static DateTime ParseTime(string text)
