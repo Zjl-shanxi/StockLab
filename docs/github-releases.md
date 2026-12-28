@@ -173,18 +173,18 @@ Android 用户更新版本时重新从 Releases 下载最新 `android.apk` 覆�
   "version": "1.0.1",
   "tag": "v1.0.1",
   "releaseUrl": "https://github.com/Zjl-shanxi/StockLab/releases/tag/v1.0.1",
-  "publishedAt": "2026-12-28T10:00:00Z",
+  "publishedAt": "2026-12-28T04:55:32Z",
   "assets": {
     "win-x64": {
       "file": "StockLab-1.0.1-pc-win-x64.zip",
-      "size": 123456789,
-      "sha256": "<64位小写十六进制>",
+      "size": 74392498,
+      "sha256": "623f32177726173aac9e6931b8fd8c23ea2f4ca66a18f693831accb62fcb0fc2",
       "url": "https://github.com/Zjl-shanxi/StockLab/releases/download/v1.0.1/StockLab-1.0.1-pc-win-x64.zip"
     },
     "android": {
       "file": "StockLab-1.0.1-android.apk",
       "size": 80879433,
-      "sha256": "<64位小写十六进制>",
+      "sha256": "594b04e5c98b15f8fe832257fec77622ec6d3c0797fbfe52fa8c591992f6a2ad",
       "url": "https://github.com/Zjl-shanxi/StockLab/releases/download/v1.0.1/StockLab-1.0.1-android.apk",
       "minSdk": 34
     }
