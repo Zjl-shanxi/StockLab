@@ -36,12 +36,13 @@ internal static class Program
             return;
         }
 
-        // GitHub Releases 更新服务仅在桌面进程创建；安卓 / Web 不注册，设置页自动隐藏更新卡片。
+        // GitHub Releases 更新服务：桌面宿主注册 Windows 绿色版更新器；Android 宿主在自己的进程中注册 APK 更新器。
         try
         {
-            AppUpdates.Current = GitHubReleasesUpdater.CreateForCurrentInstall();
+            var updater = GitHubReleasesUpdater.CreateForCurrentInstall();
+            AppUpdates.Current = updater;
             Log.Information("更新服务已启用：当前 {Version}，安装目录 {InstallRoot}，自动替换={CanInstall}",
-                AppUpdates.Current.CurrentVersion, AppUpdates.Current.InstallRoot, AppUpdates.Current.CanInstallInPlace);
+                updater.CurrentVersion, updater.InstallRoot, updater.CanInstallInPlace);
         }
         catch (Exception ex)
         {

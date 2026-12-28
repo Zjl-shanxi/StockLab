@@ -59,7 +59,7 @@
                                    Text="{Binding UpdateCurrentVersionText}" />
                     </Grid>
                     <TextBlock Classes="FieldHint"
-                               Text="从 GitHub Releases 检查新版本（无需自建服务器）。下载后先校验 SHA-256，再自动重启替换程序文件；Settings 与 Logs 会保留。"
+                               Text="{Binding UpdateCardHint}"
                                TextWrapping="Wrap" />
                     <TextBlock FontSize="11.5"
                                Foreground="{Binding UpdateStatusBrush}"
@@ -86,7 +86,7 @@
                     </StackPanel>
                     <TextBlock FontSize="10"
                                Foreground="{DynamicResource BrushTextMuted}"
-                               Text="绿色版请解压到有写入权限的文件夹；开发构建或网络无法访问 GitHub 时，用「打开发布页」手动下载完整 zip。"
+                               Text="{Binding UpdateCardFootnote}"
                                TextWrapping="Wrap" />
                 </StackPanel>
             </Border>

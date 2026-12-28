@@ -209,6 +209,47 @@ public class UpdateTests
     }
 
     [Fact]
+    public async Task AndroidAsset_ShouldCheckAndDownloadApkWithoutZipExtraction()
+    {
+        using var temp = new TempDirectory();
+        var apk = Encoding.UTF8.GetBytes("fake-android-apk-payload-for-updater-test");
+        var hash = Convert.ToHexString(SHA256.HashData(apk)).ToLowerInvariant();
+        const string apkUrl = "https://updates.test/download/v1.0.1/StockLab-1.0.1-android.apk";
+        var handler = new FakeHandler();
+        handler.AddJson(ManifestUrl, ManifestJson("1.0.1", apkUrl, apk.Length, hash, "android"));
+        handler.AddBytes(apkUrl, apk);
+
+        var install = Path.Combine(temp.FullPath, "android-cache");
+        Directory.CreateDirectory(install);
+        using var updater = new GitHubReleasesUpdater(
+            new UpdateVersion(1, 0, 0),
+            install,
+            Path.Combine(install, "work"),
+            "StockLab-Android.apk",
+            manifestUri: new Uri(ManifestUrl),
+            httpClient: new HttpClient(handler),
+            assetKey: "android");
+
+        var check = await updater.CheckForUpdatesAsync();
+        Assert.True(check.Success, check.Message);
+        Assert.True(check.IsUpdateAvailable);
+        Assert.EndsWith(".apk", check.Update!.Asset.File, StringComparison.OrdinalIgnoreCase);
+
+        var destination = Path.Combine(install, "updates", check.Update.Asset.File);
+        var progress = new CollectingProgress();
+        var prepared = await updater.DownloadUpdateFileAsync(check.Update, destination, progress);
+
+        Assert.True(prepared.Success, prepared.Message);
+        Assert.NotNull(prepared.Prepared);
+        Assert.Equal(destination, prepared.Prepared!.PackagePath);
+        Assert.Equal(apk, await File.ReadAllBytesAsync(destination));
+        Assert.Contains(progress.Items, p => p.Stage == UpdateProgressStage.Downloading);
+        Assert.Contains(progress.Items, p => p.Stage == UpdateProgressStage.Verifying);
+        Assert.Equal(UpdateProgressStage.Ready, progress.Items[^1].Stage);
+        Assert.DoesNotContain(progress.Items, p => p.Stage == UpdateProgressStage.Extracting);
+    }
+
+    [Fact]
     public void CanInstall_WhenRunningFromBinDebug_ShouldBeFalseWithReason()
     {
         using var temp = new TempDirectory();
@@ -231,6 +272,7 @@ public class UpdateTests
             new UpdateVersion(1, 0, 0), install, Path.Combine(temp.FullPath, ".updates"), ExeName);
 
         Assert.True(updater.CanInstallInPlace, updater.InstallBlockedReason);
+        Assert.True(updater.CanInstallUpdate);
         Assert.EndsWith("/StockLab/releases", updater.ReleasesPageUrl, StringComparison.Ordinal);
     }
 
@@ -270,7 +312,7 @@ public class UpdateTests
         return (bytes, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
     }
 
-    private static string ManifestJson(string version, string assetUrl, long size, string hash)
+    private static string ManifestJson(string version, string assetUrl, long size, string hash, string assetKey = "win-x64")
     {
         var tag = "v" + version;
         var file = Path.GetFileName(new Uri(assetUrl).LocalPath);
@@ -282,7 +324,7 @@ public class UpdateTests
             publishedAt = "2026-12-28T00:00:00Z",
             assets = new Dictionary<string, object>
             {
-                ["win-x64"] = new { file, size, sha256 = hash, url = assetUrl },
+                [assetKey] = new { file, size, sha256 = hash, url = assetUrl },
             },
         });
     }

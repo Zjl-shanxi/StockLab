@@ -53,7 +53,11 @@ $pubArgs = @(
     "-p:AndroidSigningStorePass=$($secret['storepass'])"
 )
 
-if ($Version) { $pubArgs += "-p:ApplicationDisplayVersion=$Version" }
+if ($Version) {
+    $pubArgs += "-p:ApplicationDisplayVersion=$Version"
+    # 让托管程序集（Core/UI）的 AssemblyVersion 也跟随发布版本；应用内版本检查仍以 Android package versionName 为准。
+    $pubArgs += "-p:Version=$Version"
+}
 if ($VersionCode) { $pubArgs += "-p:ApplicationVersion=$VersionCode" }
 
 Write-Host "==> 打包并签名（Release）" -ForegroundColor Cyan

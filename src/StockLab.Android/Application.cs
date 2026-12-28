@@ -3,6 +3,8 @@ using Android.Runtime;
 using Avalonia;
 using Avalonia.Android;
 using Avalonia.Media;
+using StockLab.Android.Updates;
+using StockLab.Core.Updates;
 using StockLab.UI;
 
 namespace StockLab.Android;
@@ -20,8 +22,20 @@ public class Application : AvaloniaAndroidApplication<App>
     }
 
     /// <inheritdoc />
-    protected override AppBuilder CustomizeAppBuilder(AppBuilder builder) =>
-        base.CustomizeAppBuilder(builder)
+    protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
+    {
+        // MainViewModel / SettingsViewModel 在 App 初始化时创建，因此必须在 base.CustomizeAppBuilder 之前注册；
+        // 放进 Application.OnCreate 的 base 调用之后会太晚（设置页已捕获 null）。
+        try
+        {
+            AppUpdates.Current = new AndroidAppUpdater(this);
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Warn("JaSeq", "Android 更新服务初始化失败：" + ex);
+        }
+
+        return base.CustomizeAppBuilder(builder)
             // 优先硬件渲染（滚动才顺），失败时 Avalonia 会退到下一行声明的软件渲染
             .With(new AndroidPlatformOptions
             {
@@ -37,4 +51,5 @@ public class Application : AvaloniaAndroidApplication<App>
                 },
             })
             .LogToTrace();
+    }
 }

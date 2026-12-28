@@ -4,9 +4,23 @@
   <!-- 联网获取行情：腾讯 / 同花顺 / 东方财富 均为 HTTPS 接口 -->
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <!-- 应用内更新：允许请求系统安装器安装从 GitHub Releases 下载并校验的 APK；仍需用户在系统中确认。 -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
   <application android:label="JaSeq 持仓统筹"
                android:icon="@mipmap/ic_launcher"
                android:allowBackup="true"
-               android:supportsRtl="true" />
+               android:supportsRtl="true"
+               android:networkSecurityConfig="@xml/network_security_config">
+    <!-- 把缓存目录 updates/ 下校验过的 APK 以 content:// 临时授权给系统包安装器。 -->
+    <provider
+        android:name="androidx.core.content.FileProvider"
+        android:authorities="com.stocklab.deviation.fileprovider"
+        android:exported="false"
+        android:grantUriPermissions="true">
+      <meta-data
+          android:name="android.support.FILE_PROVIDER_PATHS"
+          android:resource="@xml/update_paths" />
+    </provider>
+  </application>
 </manifest>

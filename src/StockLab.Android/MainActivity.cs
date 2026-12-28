@@ -215,6 +215,8 @@ public class MainActivity : AvaloniaMainActivity
             try
             {
                 StockLab.UI.ViewModels.MainViewModel.Instance.Portfolio.StartMonitorIfConfigured();
+                // Android 端启动 / 回到前台只自动检查一次 GitHub Releases（只检查，用户确认后才下载安装）。
+                _ = StockLab.UI.ViewModels.MainViewModel.Instance.Settings.AutoCheckForUpdatesAsync();
             }
             catch
             {

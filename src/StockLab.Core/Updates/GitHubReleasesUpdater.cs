@@ -16,9 +16,10 @@ namespace StockLab.Core.Updates;
 /// 不依赖自建服务器的 GitHub Releases 更新器。
 /// 热路径只使用 Release 资产里的 latest.json 与固定 ``releases/latest/download`` 路径，
 /// 不调用 GitHub API，因此不消耗 API 限额；下载后必须通过 latest.json 中的 SHA-256 校验。
-/// 自动安装仅支持 Windows 绿色版目录（不适用于 bin\Debug、只读目录、安装器和安卓）。
+/// Windows 绿色版可自动替换并重启；Android 宿主可用同一客户端检查 / 下载 / 校验 APK（assetKey = android），
+/// 再由宿主交给系统安装器。桌面自动替换不适用于 bin\Debug、只读目录、安装器等场景。
 /// </summary>
-public sealed class GitHubReleasesUpdater : IDisposable
+public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
 {
     public const string DefaultOwner = "Zjl-shanxi";
 
@@ -62,6 +63,8 @@ public sealed class GitHubReleasesUpdater : IDisposable
 
     private readonly string _assetKey;
 
+    private readonly string _assetSuffix;
+
     private readonly Uri _manifestUri;
 
     private readonly string _releasesPageUrl;
@@ -78,6 +81,7 @@ public sealed class GitHubReleasesUpdater : IDisposable
     /// <param name="repository">GitHub 仓库名。</param>
     /// <param name="manifestUri">测试 / 镜像覆盖的 latest.json 地址。</param>
     /// <param name="httpClient">可注入的 HttpClient（单测用）；拥有者负责释放。</param>
+    /// <param name="assetKey">latest.json 的 assets 键；默认按当前系统/架构推断（Windows 为 win-x64）。Android 宿主传 android。</param>
     public GitHubReleasesUpdater(
         UpdateVersion currentVersion,
         string installRoot,
@@ -86,7 +90,8 @@ public sealed class GitHubReleasesUpdater : IDisposable
         string owner = DefaultOwner,
         string repository = DefaultRepository,
         Uri? manifestUri = null,
-        HttpClient? httpClient = null)
+        HttpClient? httpClient = null,
+        string? assetKey = null)
     {
         if (string.IsNullOrWhiteSpace(owner) || string.IsNullOrWhiteSpace(repository))
         {
@@ -104,7 +109,8 @@ public sealed class GitHubReleasesUpdater : IDisposable
         _installRoot = NormalizeDirectory(installRoot);
         _updatesRoot = NormalizeDirectory(updatesRoot);
         _executableName = executableName;
-        _assetKey = CurrentAssetKey();
+        _assetKey = string.IsNullOrWhiteSpace(assetKey) ? CurrentAssetKey() : assetKey.Trim().ToLowerInvariant();
+        _assetSuffix = _assetKey.StartsWith("android", StringComparison.OrdinalIgnoreCase) ? ".apk" : ".zip";
         _releasesPageUrl = $"https://github.com/{owner}/{repository}/releases";
         _manifestUri = manifestUri ?? new Uri($"https://github.com/{owner}/{repository}/releases/latest/download/latest.json");
         _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
@@ -119,6 +125,15 @@ public sealed class GitHubReleasesUpdater : IDisposable
 
     /// <summary>当前版本号（1.2.3）。</summary>
     public string CurrentVersion => _currentVersion.ToString();
+
+    public UpdatePlatformKind Platform => UpdatePlatformKind.WindowsPortable;
+
+    /// <summary>本 Windows 绿色版是否支持程序内替换（界面显示更新卡片 / 下载按钮时使用）。</summary>
+    public bool CanInstallUpdate => _canInstallInPlace;
+
+    public string CardHint => "从 GitHub Releases 检查新版本（无需自建服务器）。下载后先校验 SHA-256，再自动重启替换程序文件；Settings 与 Logs 会保留。";
+
+    public string CardFootnote => "绿色版请解压到有写入权限的文件夹；开发构建或网络无法访问 GitHub 时，用「打开发布页」手动下载完整 zip。";
 
     /// <summary>GitHub Releases 网页（手动下载入口）。</summary>
     public string ReleasesPageUrl => _releasesPageUrl;
@@ -257,7 +272,7 @@ public sealed class GitHubReleasesUpdater : IDisposable
             return PreparationFailed("发布清单的 Git tag 不合法，已拒绝下载。");
         }
 
-        if (!ValidateAsset(update.Asset, out var downloadUrl, out var assetError))
+        if (!ValidateAsset(update.Asset, _assetSuffix, out var downloadUrl, out var assetError))
         {
             return PreparationFailed(assetError);
         }
@@ -277,100 +292,8 @@ public sealed class GitHubReleasesUpdater : IDisposable
 
             Directory.CreateDirectory(workDir);
 
-            progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, 0, update.Asset.Size));
-
-            using (var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl))
-            {
-                request.Headers.UserAgent.ParseAdd("StockLab-Updater/" + _currentVersion);
-                using var response = await _http
-                    .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                    .ConfigureAwait(false);
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    throw new UpdateFailureException(DescribeAssetHttpFailure(response.StatusCode));
-                }
-
-                await using var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                await using (var output = new FileStream(
-                                 packagePath,
-                                 FileMode.CreateNew,
-                                 FileAccess.Write,
-                                 FileShare.None,
-                                 81920,
-                                 FileOptions.Asynchronous | FileOptions.SequentialScan))
-                {
-                    var buffer = new byte[81920];
-                    long received = 0;
-                    var lastPercent = -1;
-                    var lastAt = 0L;
-                    while (true)
-                    {
-                        var read = await input.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
-                        if (read <= 0)
-                        {
-                            break;
-                        }
-
-                        received += read;
-                        if (received > update.Asset.Size)
-                        {
-                            throw new UpdateFailureException("安装包大小超过发布清单声明，已停止下载。");
-                        }
-
-                        await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-
-                        var percent = (int)Math.Min(100L, received * 100L / update.Asset.Size);
-                        var now = Environment.TickCount64;
-                        if (percent != lastPercent && (now - lastAt >= 160 || percent == 100))
-                        {
-                            progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, received, update.Asset.Size));
-                            lastPercent = percent;
-                            lastAt = now;
-                        }
-                    }
-
-                    await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-                    progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, received, update.Asset.Size));
-                }
-            }
-
-            var downloadedLength = new FileInfo(packagePath).Length;
-            if (downloadedLength != update.Asset.Size)
-            {
-                throw new UpdateFailureException(
-                    $"安装包大小与发布清单不一致（应为 {update.Asset.Size} 字节，实际 {downloadedLength} 字节）。");
-            }
-
-            progress?.Report(new UpdateProgress(UpdateProgressStage.Verifying, update.Asset.Size, update.Asset.Size));
-
-            byte[] actualHash;
-            await using (var packageStream = new FileStream(
-                             packagePath,
-                             FileMode.Open,
-                             FileAccess.Read,
-                             FileShare.Read,
-                             81920,
-                             FileOptions.Asynchronous | FileOptions.SequentialScan))
-            {
-                actualHash = await SHA256.HashDataAsync(packageStream, cancellationToken).ConfigureAwait(false);
-            }
-
-            byte[] expectedHash;
-            try
-            {
-                expectedHash = Convert.FromHexString(update.Asset.Sha256.Trim());
-            }
-            catch (FormatException)
-            {
-                throw new UpdateFailureException("发布清单中的 SHA-256 不合法。");
-            }
-
-            if (expectedHash.Length != actualHash.Length ||
-                !CryptographicOperations.FixedTimeEquals(expectedHash, actualHash))
-            {
-                throw new UpdateFailureException("安装包校验失败（SHA-256 不一致），已丢弃下载文件。");
-            }
+            await DownloadAndVerifyAssetAsync(update, downloadUrl, packagePath, progress, cancellationToken)
+                .ConfigureAwait(false);
 
             progress?.Report(new UpdateProgress(UpdateProgressStage.Extracting, update.Asset.Size, update.Asset.Size));
             Directory.CreateDirectory(extractDir);
@@ -420,6 +343,184 @@ public sealed class GitHubReleasesUpdater : IDisposable
         catch (Exception ex)
         {
             TryDeleteDirectory(workDir);
+            return PreparationFailed("准备更新失败：" + Shorten(ex.Message));
+        }
+    }
+
+    /// <summary>流式下载并用 latest.json 的大小与 SHA-256 校验；失败抛 UpdateFailureException。</summary>
+    private async Task DownloadAndVerifyAssetAsync(
+        UpdateInfo update,
+        string downloadUrl,
+        string packagePath,
+        IProgress<UpdateProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, 0, update.Asset.Size));
+
+        using (var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl))
+        {
+            request.Headers.UserAgent.ParseAdd("StockLab-Updater/" + _currentVersion);
+            using var response = await _http
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new UpdateFailureException(DescribeAssetHttpFailure(response.StatusCode));
+            }
+
+            await using var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            await using (var output = new FileStream(
+                             packagePath,
+                             FileMode.CreateNew,
+                             FileAccess.Write,
+                             FileShare.None,
+                             81920,
+                             FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                var buffer = new byte[81920];
+                long received = 0;
+                var lastPercent = -1;
+                var lastAt = 0L;
+                while (true)
+                {
+                    var read = await input.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+                    if (read <= 0)
+                    {
+                        break;
+                    }
+
+                    received += read;
+                    if (received > update.Asset.Size)
+                    {
+                        throw new UpdateFailureException("安装包大小超过发布清单声明，已停止下载。");
+                    }
+
+                    await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+
+                    var percent = (int)Math.Min(100L, received * 100L / update.Asset.Size);
+                    var now = Environment.TickCount64;
+                    if (percent != lastPercent && (now - lastAt >= 160 || percent == 100))
+                    {
+                        progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, received, update.Asset.Size));
+                        lastPercent = percent;
+                        lastAt = now;
+                    }
+                }
+
+                await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+                progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, received, update.Asset.Size));
+            }
+        }
+
+        var downloadedLength = new FileInfo(packagePath).Length;
+        if (downloadedLength != update.Asset.Size)
+        {
+            throw new UpdateFailureException(
+                $"安装包大小与发布清单不一致（应为 {update.Asset.Size} 字节，实际 {downloadedLength} 字节）。");
+        }
+
+        progress?.Report(new UpdateProgress(UpdateProgressStage.Verifying, update.Asset.Size, update.Asset.Size));
+
+        byte[] actualHash;
+        await using (var packageStream = new FileStream(
+                         packagePath,
+                         FileMode.Open,
+                         FileAccess.Read,
+                         FileShare.Read,
+                         81920,
+                         FileOptions.Asynchronous | FileOptions.SequentialScan))
+        {
+            actualHash = await SHA256.HashDataAsync(packageStream, cancellationToken).ConfigureAwait(false);
+        }
+
+        byte[] expectedHash;
+        try
+        {
+            expectedHash = Convert.FromHexString(update.Asset.Sha256.Trim());
+        }
+        catch (FormatException)
+        {
+            throw new UpdateFailureException("发布清单中的 SHA-256 不合法。");
+        }
+
+        if (expectedHash.Length != actualHash.Length ||
+            !CryptographicOperations.FixedTimeEquals(expectedHash, actualHash))
+        {
+            throw new UpdateFailureException("安装包校验失败（SHA-256 不一致），已丢弃下载文件。");
+        }
+    }
+
+    /// <summary>
+    /// 供 Android 宿主使用：下载 latest.json 对应 APK 到指定文件并校验 SHA-256；不解压 zip、不启动安装器。
+    /// </summary>
+    public async Task<UpdatePreparationResult> DownloadUpdateFileAsync(
+        UpdateInfo update,
+        string destinationPath,
+        IProgress<UpdateProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (update is null)
+        {
+            return PreparationFailed("没有可安装的更新。");
+        }
+
+        if (string.IsNullOrWhiteSpace(destinationPath))
+        {
+            return PreparationFailed("更新安装包的保存路径为空。");
+        }
+
+        if (!IsSafeTag(update.Manifest.Tag))
+        {
+            return PreparationFailed("发布清单的 Git tag 不合法，已拒绝下载。");
+        }
+
+        if (!ValidateAsset(update.Asset, _assetSuffix, out var downloadUrl, out var assetError))
+        {
+            return PreparationFailed(assetError);
+        }
+
+        var fullPath = Path.GetFullPath(destinationPath);
+        try
+        {
+            var directory = Path.GetDirectoryName(fullPath);
+            if (string.IsNullOrEmpty(directory))
+            {
+                return PreparationFailed("更新安装包的保存目录不合法。");
+            }
+
+            Directory.CreateDirectory(directory);
+            TryDeleteFile(fullPath);
+
+            await DownloadAndVerifyAssetAsync(update, downloadUrl, fullPath, progress, cancellationToken)
+                .ConfigureAwait(false);
+
+            progress?.Report(new UpdateProgress(UpdateProgressStage.Ready, update.Asset.Size, update.Asset.Size));
+            return new UpdatePreparationResult
+            {
+                Success = true,
+                Message = "更新包已下载并通过 SHA-256 校验。",
+                Prepared = new PreparedUpdate { Update = update, PackagePath = fullPath },
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            TryDeleteFile(fullPath);
+            return PreparationFailed("已取消更新。");
+        }
+        catch (UpdateFailureException ex)
+        {
+            TryDeleteFile(fullPath);
+            return PreparationFailed(ex.Message);
+        }
+        catch (HttpRequestException ex)
+        {
+            TryDeleteFile(fullPath);
+            return PreparationFailed("下载更新失败：" + Shorten(ex.Message));
+        }
+        catch (Exception ex)
+        {
+            TryDeleteFile(fullPath);
             return PreparationFailed("准备更新失败：" + Shorten(ex.Message));
         }
     }
@@ -564,6 +665,32 @@ public sealed class GitHubReleasesUpdater : IDisposable
         return true;
     }
 
+    /// <summary>用系统默认浏览器打开发布页（优先当前版本的 Release 页面）。</summary>
+    public bool TryOpenReleasesPage(UpdateInfo? update, out string error)
+    {
+        error = string.Empty;
+        var url = update?.Manifest.ReleaseUrl;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            url = _releasesPageUrl;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = url,
+                UseShellExecute = true,
+            });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = Shorten(ex.Message);
+            return false;
+        }
+    }
+
     public void Dispose()
     {
         if (_ownsHttp)
@@ -593,7 +720,7 @@ public sealed class GitHubReleasesUpdater : IDisposable
             return false;
         }
 
-        if (!ValidateAsset(asset, out var downloadUrl, out error))
+        if (!ValidateAsset(asset, _assetSuffix, out var downloadUrl, out error))
         {
             return false;
         }
@@ -602,7 +729,7 @@ public sealed class GitHubReleasesUpdater : IDisposable
         return true;
     }
 
-    private static bool ValidateAsset(ReleaseAsset asset, out string downloadUrl, out string error)
+    private static bool ValidateAsset(ReleaseAsset asset, string expectedSuffix, out string downloadUrl, out string error)
     {
         downloadUrl = string.Empty;
         error = string.Empty;
@@ -620,7 +747,7 @@ public sealed class GitHubReleasesUpdater : IDisposable
         }
 
         if (string.IsNullOrWhiteSpace(asset.File) ||
-            !asset.File.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
+            !asset.File.EndsWith(expectedSuffix, StringComparison.OrdinalIgnoreCase) ||
             asset.File != Path.GetFileName(asset.File) ||
             asset.File.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
         {

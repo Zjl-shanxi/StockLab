@@ -1,7 +1,7 @@
 # GitHub Releases 免费发布与应用内更新
 
-StockLab 的 PC / Android 安装包发布不需要服务器、不需要数据库；PC 的应用内更新也不消耗 GitHub API 配额：
-**公开仓库的 GitHub Releases 同时充当 PC 绿色包与 Android APK 的安装包托管、版本清单和 PC 应用内更新源**；
+StockLab 的 PC / Android 安装包发布不需要服务器、不需要数据库；两端的应用内更新也不消耗 GitHub API 配额：
+**公开仓库的 GitHub Releases 同时充当 PC 绿色包与 Android APK 的安装包托管、版本清单和 PC / Android 应用内更新源**；
 GitHub Actions 的 `windows-latest` 托管 runner 负责构建、签名、打包、校验和发布。
 
 > 当前代码固定仓库为 `Zjl-shanxi/StockLab`（见 `GitHubReleasesUpdater.DefaultOwner / DefaultRepository`）。
@@ -33,13 +33,20 @@ PC 已安装的 StockLab：设置 →「版本更新」→「检查更新」
           ▼
 新版本启动 8 秒仍存活 → 删除旧版本备份；启动失败 → 自动回滚并重新打开旧版本
 
-Android 14+ 用户：从 Releases 下载 StockLab-1.0.1-android.apk → 允许安装未知应用 → 安装 / 覆盖升级
-（Android 端暂不支持应用内自动更新；文件名带 android.apk 或 pc-win-x64.zip，页面不会混在一起）
+Android 已安装的 StockLab（v1.0.2+ 内置更新器）：启动后自动检查一次，也可在设置 →「版本更新」手动检查
+  同样读取 latest.json 的 assets["android"]
+  ├─ 没有最新版本 → 提示已是最新
+  └─ 有最新版本 →「下载并更新到 vX」
+       下载 android.apk → 校验大小与 SHA-256 → 缓存到 app cache/updates
+       → 未授予「安装未知应用」时打开系统授权设置；授权后返回再点「安装下载好的 vX」
+       → FileProvider content:// 交给系统包安装器 → 用户确认安装 → 系统覆盖升级（配置保留）
 ```
 
-PC 更新器只访问 `releases/latest/download/latest.json` 与 `assets["win-x64"]` 指向的 zip 的 Release 下载地址，不调用
+PC / Android 更新器都只访问 `releases/latest/download/latest.json` 与各自 asset 的 Release 下载地址，不调用
 `api.github.com`，因此不会碰到未登录 API 的每小时限额。`latest.json` 内同时带 SHA-256，
-下载后的文件必须与它匹配才会解压、安装；下载完整性与版本源码都依赖 GitHub 发布的 Release。Android 端目前只走发布页下载 APK。
+下载后的文件必须与它匹配才继续安装（PC 解压替换；Android 交给系统安装器）。Windows 桌面版可自动替换并重启；
+Android 普通应用无法静默覆盖自己，最后一步必须由系统安装器让用户确认；系统同时校验 APK 签名与已安装版本一致。
+Android 安装包文件名以 `android.apk` 结尾，PC 绿色包以 `pc-win-x64.zip` 结尾，两者不会混在一起。
 
 ## 首次启用（维护者只需做一次）
 
@@ -51,6 +58,8 @@ PC 更新器只访问 `releases/latest/download/latest.json` 与 `assets["win-x6
    - `src/StockLab.Core/Updates/`（更新器、模型、内嵌替换脚本）
    - `src/StockLab.UI/Views/SettingsView*`、`SettingsViewModel` 的更新卡片
    - `src/StockLab.Desktop/Program.cs` 的更新服务注册、`StockLab.Desktop.csproj` / `Directory.Build.props` 的版本来源
+   - `src/StockLab.Android/Updates/AndroidAppUpdater.cs`、`Application.cs` / `MainActivity.cs` 的注册，
+     `AndroidManifest.xml` 与 `Resources/xml/update_paths.xml` 的 FileProvider / 安装权限配置
    - `tests/StockLab.Tests/UpdateTests.cs` 以及本文档、README 的说明
 3. **打开 Actions 并配置 Android 签名 Secrets**：新增 workflow 推到默认分支后即可在 Actions 页看到
    `Release PC and Android`。不要关闭仓库的 Actions；workflow 声明 `permissions: contents: write`，
@@ -73,25 +82,26 @@ PC 更新器只访问 `releases/latest/download/latest.json` 与 `assets["win-x6
    workflow 只在 Windows runner 的临时工作区还原 `keystore/stocklab.jks` 与 `keystore-secrets.txt`，构建结束即删除；
    Secrets 内容不会进入 artifact，也不要提交这两个文件。当前仓库已经配置好这 4 个 secrets；换 keystore 时需同步更新，
    否则已安装用户无法覆盖升级（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`）。
-4. **发布两个平台都有的版本**。当前已发布的 `v1.0.0` 是最初的 PC 单平台包；更新 workflow 后发 `v1.0.1`（或下一个版本）：
+4. **发布带 Android 应用内更新器的版本**。版本历史：`v1.0.0` 只有 PC；`v1.0.1` 首次同时有 PC / Android 安装包，
+   但 Android 端还没有应用内更新器；**`v1.0.2` 起 Android 也内置检查 / 下载 / 校验更新**。发布下一个版本：
 
    ```powershell
    git status
    git add <确认要发布的文件，例如 .github/workflows/release.yml、src/StockLab.Core/Updates、相关 UI / 测试 / 文档改动>
    git commit -m "feat: GitHub Releases auto update for PC and Android"
    git push origin master
-   git tag v1.0.1
-   git push origin v1.0.1
+   git tag v1.0.2
+   git push origin v1.0.2
    ```
 
    > 本机工作区里可能还有其它未提交改动；上面的 `git add` 只是示意，请只提交你确认的内容，
-   > 不要为了发版把无关改动一并提交。当前已有安装目录里的旧程序没有更新器，需要先从 Releases
-   > 下载一次带更新器的 PC 完整 zip，之后才能使用设置页里的应用内更新。
+   > 不要为了发版把无关改动一并提交。旧版程序可能没有更新器：PC 的 v1.0.0 及更早、Android 的 v1.0.1 及更早
+   > 需要先从 Releases 手动安装一次带更新器的包（PC 绿色 zip / Android v1.0.2+ APK），之后才能使用应用内更新。
 
 Actions → `Release PC and Android` 运行结束后，Releases 页面应看到已发布的 Release、发布说明和五个资产：
 
-- PC：`StockLab-1.0.1-pc-win-x64.zip`、同名 `.sha256`
-- Android：`StockLab-1.0.1-android.apk`、同名 `.sha256`
+- PC：`StockLab-1.0.2-pc-win-x64.zip`、同名 `.sha256`
+- Android：`StockLab-1.0.2-android.apk`、同名 `.sha256`
 - 共用：`latest.json`
 
 把 PC zip 解压到用户可写的独立文件夹，运行其中的 `JaSeq 持仓统筹.exe`；Android APK 直接传到 Android 14+ 手机安装。
@@ -101,16 +111,16 @@ Actions → `Release PC and Android` 运行结束后，Releases 页面应看到�
 只有 tag 的第一个版本号段会触发发布，版本号必须是无前导零的 `MAJOR.MINOR.PATCH`：
 
 ```powershell
-# 下一个版本：v1.0.1（改代码、提交、推送 master 后）
-git tag v1.0.1
-git push origin v1.0.1
+# 下一个版本：v1.0.3（改代码、提交、推送 master 后）
+git tag v1.0.3
+git push origin v1.0.3
 ```
 
-也可以在 GitHub 页面手动发布：Actions → `Release PC and Android` → Run workflow → 输入 `1.0.1`
-（不带 v）。workflow 会以当前所选分支的提交为发布目标，自动创建 tag `v1.0.1`。
+也可以在 GitHub 页面手动发布：Actions → `Release PC and Android` → Run workflow → 输入 `1.0.3`
+（不带 v）。workflow 会以当前所选分支的提交为发布目标，自动创建 tag `v1.0.3`。
 **不需要手工改 `Directory.Build.props` 的版本号**：CI 会把 `-p:Version=<tag 去掉 v>` 传给整个构建，
 把 exe / DLL 的版本号写进产物，PC 应用内显示与更新比较都以它为准。Android 的 `versionName` 同样取版本号，
-`versionCode` 自动算成 `major*1000000 + minor*1000 + patch`（例如 v1.0.1 → `1000001`，只接受 minor / patch ≤ 999、major ≤ 2100）；
+`versionCode` 自动算成 `major*1000000 + minor*1000 + patch`（例如 v1.0.2 → `1000002`，只接受 minor / patch ≤ 999、major ≤ 2100）；
 版本递增后 Android 可直接覆盖安装升级。
 
 发版规则：
@@ -127,10 +137,10 @@ git push origin v1.0.1
 | 平台 | 在 Releases 下载哪个 | 怎么安装 |
 |------|----------------------|----------|
 | **PC（Windows 10/11 x64）** | `StockLab-<版本>-pc-win-x64.zip` | 解压整个文件夹到可写目录 → 运行 `JaSeq 持仓统筹.exe`。首次安装后可在设置页应用内更新 |
-| **Android 14+** | `StockLab-<版本>-android.apk` | 传到手机 → 允许浏览器 / 文件管理器「安装未知应用」→ 点 APK 安装。用同一 keystore 签名，与旧版本可覆盖升级；暂不支持应用内自动更新 |
+| **Android 14+** | `StockLab-<版本>-android.apk` | 首次传到手机 → 允许浏览器 / 文件管理器「安装未知应用」→ 点 APK 安装。安装 v1.0.2+ 后：应用自动检查 / 设置里也可手动检查，点「下载并更新到 vX」保存并校验 APK，再按系统安装器提示确认安装；用同一 keystore 签名可直接覆盖升级 |
 
 Android 安装包不需要解压，也不要下载 PC 的 zip（PC zip 里是可执行程序，不是安卓安装包）。
-Android 用户更新版本时重新从 Releases 下载最新 `android.apk` 覆盖安装即可；升级前可先 `设置 → 数据备份 → 导出配置`。
+Android 用户也可以用发布页手动下载最新 `android.apk` 覆盖安装（和 PC 一样是同签名升级）；升级前可先 `设置 → 数据备份 → 导出配置`。
 
 ### PC 应用内自动更新
 
@@ -152,6 +162,17 @@ Android 用户更新版本时重新从 Releases 下载最新 `android.apk` 覆�
 哪些情况不会自动替换：开发构建（`bin\Debug` / `bin\Release`）、只读目录、磁盘根目录、非 Windows 平台，
 或当前程序文件不完整。此时卡片会说明原因，主按钮变成 `打开发布页下载`，走手动下载即可。
 
+### Android 应用内更新（v1.0.2+ 内置）
+
+1. **先安装一次带更新器的 APK。** 目前只有 `v1.0.2` 及之后的 Android 包内置应用内更新；`v1.0.1` 及更早的 APK 需要一个手动安装的过渡版本（从 Releases 下载 `StockLab-<版本>-android.apk`）。
+2. 打开应用后会自动检查一次 GitHub Releases 的 `latest.json`（只检查，不下载）；也可以在 **设置 → 版本更新** 中点「检查更新」。发现新版本时卡片显示 **「下载并更新到 vX」**。
+3. 点击后，应用读取 `assets["android"]`，把 APK 流式下载到 `cache/updates/`，显示下载进度，并校验文件大小与 SHA-256。校验不通过会删除文件，不会交给安装器。
+4. 首次更新若还没有「安装未知应用」权限，应用会打开系统的本应用授权页（`MANAGE_UNKNOWN_APP_SOURCES`）。打开「允许来自此来源的应用」，返回后按钮变为 **「安装下载好的 vX」**，再点一次。
+5. 系统包安装器随后打开：**必须由您在系统界面点安装 / 更新**。完成后按系统页面提示点「打开」，或稍后重新打开应用即为新版本，持仓和配置保留。普通 Android 应用没有静默覆盖自身或别的应用的权限，这不需要 root；更新器不会尝试绕过系统确认。
+6. 如果直连 GitHub 超时 / 连接重置：在手机系统开启代理或 VPN 后点「检查更新」重试，或点「打开发布页」在浏览器里手动下载 `android.apk`。下载器使用同一个 GitHub Release 地址与 `latest.json` 的 SHA-256，未内置任何第三方免费代理（不可信代理可能返回篡改后的文件，应用签名与 SHA-256 校验是最后防线）。
+
+Android 上更新包由系统安装器校验 **包名 + 签名证书** 与已安装版本一致；如果提示签名冲突，请勿关闭系统校验，而是使用同一 keystore 签名的官方 APK。
+
 ## 更新缓存与排障
 
 - 暂存和脚本在程序目录同级的隐藏文件夹 `.stocklab-updates\v<版本>\`（与程序同卷，保证目录切换可靠）。
@@ -163,6 +184,9 @@ Android 用户更新版本时重新从 Releases 下载最新 `android.apk` 覆�
   有进程占住文件，或新版本启动后立即退出；脚本会尝试回滚并重启旧版本，并在日志里留下原因。
 - **Windows 提示未知发布者**：本项目没有购买代码签名证书，这是免费发布方案的限制，不是更新器错误。
 - **Android 提示签名不一致 / `INSTALL_FAILED_UPDATE_INCOMPATIBLE`**：安装的旧 APK 不是用当前仓库 secret 对应的 keystore 签名（例如把本地 debug 包装到已有 release 手机上）。请换回同密钥签名的 APK；或先卸载旧包再安装（会清掉该应用本地配置）。
+- **Android 点了下载后没有出现安装器**：按提示到「安装未知应用」设置里给 StockLab 开启权限，返回设置页再点「安装下载好的 vX」；若系统安装器被后台清理打断，重新点按钮即可，已下载的 APK 仍保留在缓存中。
+- **Android 自动检查失败但应用可正常用**：只影响版本更新提示。确认能访问 `github.com`；直连失败可开启系统 VPN / 代理后，在设置页手动点「检查更新」。
+- **Android 下载 / 校验失败**：会删除未通过校验的 APK 并显示原因；重试即可，必要时从发布页手动下载。
 - **检查更新正常但没有更新按钮**：确认 `latest.json` 的 `version` 大于程序当前版本；Release 必须标记为 Latest 且非 Pre-release / draft。
 - 仅用于本地验证 / 镜像：环境变量 `STOCKLAB_UPDATE_MANIFEST_URL` 可覆盖 `latest.json` 地址（资产地址仍取清单里的 `assets["win-x64"].url`；本次需求的正式流程不需要设置它）。
 
@@ -192,6 +216,6 @@ Android 用户更新版本时重新从 Releases 下载最新 `android.apk` 覆�
 }
 ```
 
-PC 应用要求 `version` 与 `tag` 一致、tag 形如 `v1.2.3`、`assets["win-x64"].file` 是不含路径的 `.zip`、
-有合法 URL / 大小 / SHA-256。Android 的 `assets["android"]` 目前供发布页与后续安卓端使用，PC 更新器会忽略；
-当前 PC 仅构建 `win-x64`，其它 PC 架构在运行时显示「没有提供当前平台安装包」。
+PC 更新器要求 `version` 与 `tag` 一致、tag 形如 `v1.2.3`、`assets["win-x64"].file` 是不含路径的 `.zip`、
+有合法 URL / 大小 / SHA-256；Android 更新器要求 `assets["android"].file` 是 `.apk` 并校验相同字段。PC 只选 `win-x64`，
+Android 只选 `android`，其它架构在运行时显示「没有提供当前平台安装包」。

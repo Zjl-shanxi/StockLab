@@ -47,10 +47,12 @@ public sealed class SettingsViewModel : ViewModelBase
     private IBrush _hotkeyBrush = Palette.Secondary;
     private bool _showHelpHints = true;
 
-    private readonly GitHubReleasesUpdater? _updateService;
+    private readonly IAppUpdateService? _updateService;
     private UpdateInfo? _availableUpdate;
     private PreparedUpdate? _preparedUpdate;
     private bool _isUpdateBusy;
+    private bool _automaticUpdateCheckStarted;
+    private bool _updateCheckCompleted;
     private string _updateStatusText = "尚未检查更新。";
     private IBrush _updateStatusBrush = Palette.Secondary;
 
@@ -156,11 +158,15 @@ public sealed class SettingsViewModel : ViewModelBase
 
     // ==================== GitHub Releases 更新 ====================
 
-    /// <summary>桌面宿主注册了更新服务时，设置页才显示更新卡片（安卓 / Web 自动隐藏）。</summary>
+    /// <summary>宿主注册了更新服务时，设置页才显示更新卡片（Windows 桌面与 Android 均支持；Web 自动隐藏）。</summary>
     public bool IsUpdateSupported => _updateService is not null;
 
     /// <summary>当前版本，例如「当前 v1.0.0」。</summary>
     public string UpdateCurrentVersionText => _updateService is null ? string.Empty : "当前 v" + _updateService.CurrentVersion;
+
+    public string UpdateCardHint => _updateService?.CardHint ?? string.Empty;
+
+    public string UpdateCardFootnote => _updateService?.CardFootnote ?? string.Empty;
 
     /// <summary>检查 / 下载 / 校验 / 准备安装的状态说明。</summary>
     public string UpdateStatusText
@@ -178,7 +184,7 @@ public sealed class SettingsViewModel : ViewModelBase
     /// <summary>主按钮是否可点（检查或下载期间禁用，避免重复启动安装程序）。</summary>
     public bool CanRunUpdateAction => !_isUpdateBusy;
 
-    /// <summary>主按钮文字：检查更新 → 下载并更新到 vX → 重启并安装 vX。</summary>
+    /// <summary>主按钮文字：检查更新 → 下载并更新到 vX → 重启并安装 vX（Android 为安装 vX）。</summary>
     public string UpdateActionText
     {
         get
@@ -189,10 +195,16 @@ public sealed class SettingsViewModel : ViewModelBase
                 return _availableUpdate is null ? "检查中…" : "正在更新…";
             }
 
-            if (_preparedUpdate is not null) return $"重启并安装 v{_preparedUpdate.Update.Version}";
+            if (_preparedUpdate is not null)
+            {
+                return _updateService.Platform == UpdatePlatformKind.AndroidApk
+                    ? $"安装下载好的 v{_preparedUpdate.Update.Version}"
+                    : $"重启并安装 v{_preparedUpdate.Update.Version}";
+            }
+
             if (_availableUpdate is not null)
             {
-                return _updateService.CanInstallInPlace
+                return _updateService.CanInstallUpdate
                     ? $"下载并更新到 v{_availableUpdate.Version}"
                     : "打开发布页下载";
             }
@@ -247,9 +259,25 @@ public sealed class SettingsViewModel : ViewModelBase
         }
         finally
         {
+            _updateCheckCompleted = true;
             _isUpdateBusy = false;
             NotifyUpdateStateChanged();
         }
+    }
+
+    /// <summary>
+    /// Android 启动后自动检查一次新版本（只检查，不下载、不安装）；手动点过检查则不再重复。
+    /// PC 仍由设置页的手动「检查更新」触发。
+    /// </summary>
+    public async Task AutoCheckForUpdatesAsync()
+    {
+        if (_automaticUpdateCheckStarted || _updateService is null) return;
+        _automaticUpdateCheckStarted = true;
+
+        // 给启动和首屏行情刷新让路；随后在 UI 线程恢复状态更新。
+        await Task.Delay(2500);
+        if (_updateCheckCompleted || _isUpdateBusy) return;
+        await CheckForUpdatesAsync();
     }
 
     /// <summary>主按钮：未检查则检查；发现新版本则下载校验并启动安装；已准备好则直接启动。</summary>
@@ -264,7 +292,7 @@ public sealed class SettingsViewModel : ViewModelBase
             return;
         }
 
-        if (_preparedUpdate is null && _availableUpdate is not null && !service.CanInstallInPlace)
+        if (_preparedUpdate is null && _availableUpdate is not null && !service.CanInstallUpdate)
         {
             // 自动替换不可用（权限不足 / 开发构建）时给出确定的手动下载出口，不盲目尝试覆盖。
             UpdateStatusText = service.InstallBlockedReason;
@@ -295,7 +323,9 @@ public sealed class SettingsViewModel : ViewModelBase
                 }
 
                 _preparedUpdate = preparation.Prepared;
-                UpdateStatusText = "更新包已通过校验并解压，正在启动更新程序…";
+                UpdateStatusText = service.Platform == UpdatePlatformKind.AndroidApk
+                    ? "更新包已通过校验，正在打开系统安装器…"
+                    : "更新包已通过校验并解压，正在启动更新程序…";
                 UpdateStatusBrush = Palette.Down;
                 NotifyUpdateStateChanged();
             }
@@ -303,14 +333,14 @@ public sealed class SettingsViewModel : ViewModelBase
             var launch = await service.LaunchInstallerAsync(_preparedUpdate);
             if (!launch.Started)
             {
-                UpdateStatusText = "无法启动更新：" + launch.Message;
-                UpdateStatusBrush = Palette.Up;
+                UpdateStatusText = launch.Message;
+                UpdateStatusBrush = launch.NeedsUserAction ? Palette.Warn : Palette.Up;
                 return;
             }
 
             UpdateStatusText = launch.Message;
             UpdateStatusBrush = Palette.Down;
-            shutdown = true;
+            shutdown = service.Platform == UpdatePlatformKind.WindowsPortable;
         }
         catch (Exception ex)
         {
@@ -335,32 +365,26 @@ public sealed class SettingsViewModel : ViewModelBase
         var service = _updateService;
         if (service is null) return;
 
-        var url = _availableUpdate?.Manifest.ReleaseUrl;
-        if (string.IsNullOrWhiteSpace(url)) url = service.ReleasesPageUrl;
-
-        try
+        if (!service.TryOpenReleasesPage(_availableUpdate, out var error))
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = url,
-                UseShellExecute = true,
-            });
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("打开发布页失败", ex);
-            UpdateStatusText = "无法打开浏览器：" + ex.Message;
+            AppLog.Error("打开发布页失败：" + error, null);
+            UpdateStatusText = "无法打开浏览器：" + error;
             UpdateStatusBrush = Palette.Up;
         }
     }
 
-    private static string DescribeAvailableUpdate(GitHubReleasesUpdater service, UpdateInfo update)
+    private static string DescribeAvailableUpdate(IAppUpdateService service, UpdateInfo update)
     {
         var published = update.Manifest.PublishedAt is { } time
             ? $"（发布于 {time.ToLocalTime():yyyy-MM-dd}）"
             : string.Empty;
         var text = $"发现新版本 v{update.Version}{published}。";
-        return service.CanInstallInPlace
+        if (service.Platform == UpdatePlatformKind.AndroidApk)
+        {
+            return text + "点击按钮下载 APK；校验完成后在系统安装器中确认安装，配置与数据保留。";
+        }
+
+        return service.CanInstallUpdate
             ? text + "点击按钮下载并自动安装；应用会重启，Settings 与 Logs 保留。"
             : text + " 当前目录不能自动安装：" + service.InstallBlockedReason;
     }
@@ -391,7 +415,9 @@ public sealed class SettingsViewModel : ViewModelBase
                 UpdateStatusBrush = Palette.Secondary;
                 break;
             case UpdateProgressStage.Ready:
-                UpdateStatusText = "更新包已校验并解压，准备安装…";
+                UpdateStatusText = _updateService?.Platform == UpdatePlatformKind.AndroidApk
+                    ? "更新包已通过校验，准备打开系统安装器…"
+                    : "更新包已校验并解压，准备安装…";
                 UpdateStatusBrush = Palette.Down;
                 break;
         }

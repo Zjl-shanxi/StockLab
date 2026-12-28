@@ -142,6 +142,9 @@ public sealed class PreparedUpdate
     public string ScriptPath { get; init; } = string.Empty;
 
     public string LogFile { get; init; } = string.Empty;
+
+    /// <summary>Android 下载好的 APK 路径（由宿主安装器读取）；Windows 使用 StagingDir / ScriptPath。</summary>
+    public string PackagePath { get; init; } = string.Empty;
 }
 
 /// <summary>准备安装包的结果。</summary>
@@ -159,11 +162,57 @@ public sealed class UpdateLaunchResult
 {
     public bool Started { get; init; }
 
+    /// <summary>需要用户先在系统界面完成授权（例如 Android 允许安装未知应用）。</summary>
+    public bool NeedsUserAction { get; init; }
+
     public string Message { get; init; } = string.Empty;
 }
 
-/// <summary>桌面宿主在启动时注册的更新服务；Android / 浏览器保持 null，设置页不显示更新卡片。</summary>
+/// <summary>平台相关安装方式；检查、下载和校验共用同一套 GitHub Releases 清单。</summary>
+public enum UpdatePlatformKind
+{
+    WindowsPortable,
+    AndroidApk,
+}
+
+/// <summary>
+/// 宿主注入的应用更新服务：Windows 绿色版和 Android 共用设置页更新卡片与检查/进度状态，
+/// 各自只负责本平台支持的安装方式。
+/// </summary>
+public interface IAppUpdateService
+{
+    string CurrentVersion { get; }
+
+    /// <summary>本平台是否支持应用内完成下载与安装流程（Android 会由系统安装器让用户确认）。</summary>
+    bool CanInstallUpdate { get; }
+
+    string InstallBlockedReason { get; }
+
+    string ReleasesPageUrl { get; }
+
+    UpdatePlatformKind Platform { get; }
+
+    /// <summary>设置页版本更新卡片的说明文案。</summary>
+    string CardHint { get; }
+
+    /// <summary>设置页版本更新卡片底部的小字提示。</summary>
+    string CardFootnote { get; }
+
+    Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken cancellationToken = default);
+
+    Task<UpdatePreparationResult> DownloadAndPrepareUpdateAsync(
+        UpdateInfo update,
+        IProgress<UpdateProgress>? progress = null,
+        CancellationToken cancellationToken = default);
+
+    Task<UpdateLaunchResult> LaunchInstallerAsync(PreparedUpdate prepared);
+
+    /// <summary>打开当前版本 / Releases 发布页；失败返回 false 与简短原因。</summary>
+    bool TryOpenReleasesPage(UpdateInfo? update, out string error);
+}
+
+/// <summary>宿主在启动时注册的更新服务；Web 等不支持的平台保持 null，设置页不显示更新卡片。</summary>
 public static class AppUpdates
 {
-    public static GitHubReleasesUpdater? Current { get; set; }
+    public static IAppUpdateService? Current { get; set; }
 }

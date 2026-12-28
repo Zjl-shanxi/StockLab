@@ -100,7 +100,7 @@
 | 图表 | 偏离率走势（买卖阈值线 + 区间色带 + 成交点）、价格与均线（K 线 + MA + 买卖点）、收益对比（策略 / 基准 / 个股持有），支持十字光标与数值提示 |
 | 交易明细 | 每笔买卖的日期、价格、股数、盈亏、收益率、持有天数、持仓中标记 |
 | 多端 | 桌面（Win/macOS/Linux）、Web(WASM)、Android 共享同一 UI 与回测内核 |
-| 版本更新 | Windows 绿色版在「设置 → 版本更新」从 GitHub Releases 检查新版本，校验 SHA-256 后自动重启替换；保留 Settings / Logs，启动失败自动回滚 |
+| 版本更新 | PC 绿色版与 Android 14+ 都在「设置 → 版本更新」从 GitHub Releases 检查新版本并校验 SHA-256；PC 自动重启替换（失败自动回滚，保留 Settings / Logs），Android 启动时自动检查并交给系统安装器确认安装 |
 
 ### LuminaUI 页面预览
 
@@ -131,7 +131,7 @@ dotnet build StockLab.sln
 # 2) 运行桌面端
 dotnet run --project src/StockLab.Desktop
 
-# 3) 跑单元测试（160 个用例，覆盖信号时点、撮合、费用、指标、持仓收益、实时行情解析、配置持久化、GitHub 更新器）
+# 3) 跑单元测试（161 个用例，覆盖信号时点、撮合、费用、指标、持仓收益、实时行情解析、配置持久化、GitHub 更新器）
 dotnet run --project tools/StockLab.SelfTest
 
 # 4) 联网实测各数据平台是否可用
@@ -199,7 +199,7 @@ dotnet run --project tools/StockLab.SelfTest -- --live
 | **外观** | 跟随系统 / 深色 / 浅色三态 | 立即换色并保存 |
 | **新手说明** | 参数旁「看什么、影响什么」解释的总开关（默认开） | 立即生效并保存 `showHelpHints` |
 | **数据备份** | 导出 / 导入配置（导入覆盖当前配置） | 手动操作 |
-| **版本更新** | Windows 绿色版从 GitHub Releases 检查新版本（作者公开仓库后才可用）；下载后校验 SHA-256，自动重启替换并保留 Settings / Logs | 点「检查更新」/「下载并更新到 vX」；失败自动回滚。完整说明见 [docs/github-releases.md](docs/github-releases.md) |
+| **版本更新** | PC 与 Android 从 GitHub Releases 检查新版本（公开仓库）；下载后校验 SHA-256。PC 自动重启替换并保留 Settings / Logs；Android 启动自动检查一次，点击后由系统安装器确认安装 | 点「检查更新」/「下载并更新到 vX」；Android 需按系统提示允许安装未知应用。完整说明见 [docs/github-releases.md](docs/github-releases.md) |
 | **快捷键** | 桌面端默认 `Ctrl+Alt+F`，用于显示 / 隐藏浮窗；支持 Ctrl / Alt / Shift / Win + A-Z / 0-9 / F1-F24、方向键与符号，输入后点「应用热键」 | Win32 `RegisterHotKey`，注册失败会提示（被占用等）；手机端隐藏此卡片 |
 | **实时行情源优先级** | 东方财富·实时 / 腾讯财经·实时，↑↓ 调整；排前面的先发请求，其余备用同时竞速 | 立即生效 |
 | **日线数据源优先级** | 腾讯 / 同花顺 / 东方财富，↑↓ 调整 | 下次取数生效 |
@@ -489,10 +489,10 @@ pwsh scripts/build-android.ps1
 
 ```powershell
 # 以后每次发版：提交并推送 master 后，打新版本 tag 即可
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.0.2
+git push origin v1.0.2
 
-# 也可以在 GitHub 页面 Actions → Release PC and Android → Run workflow，输入 1.0.1
+# 也可以在 GitHub 页面 Actions → Release PC and Android → Run workflow，输入 1.0.2
 ```
 
 版本号由 tag 注入（不用手改 csproj），资产用文件名明确区分两个平台：
@@ -500,10 +500,11 @@ git push origin v1.0.1
 | 平台 | Release 下载资产 | 安装方式 |
 |------|------------------|----------|
 | **PC · Windows 10/11 x64** | `StockLab-<版本>-pc-win-x64.zip` | 解压整个文件夹到有写入权限的位置，运行 `JaSeq 持仓统筹.exe`。内置 **设置 → 版本更新**：点「检查更新」读取 `latest.json`，有新版本时点「下载并更新到 vX」，校验 SHA-256 后自动重启、保留 `Settings` / `Logs`，启动失败自动回滚 |
-| **Android 14+** | `StockLab-<版本>-android.apk` | 把 APK 传到手机，允许「安装未知应用」后安装。CI 用仓库 Secrets 中的个人签名密钥签名，与旧版同签名可直接覆盖升级；Android 端暂不支持应用内自动更新 |
+| **Android 14+** | `StockLab-<版本>-android.apk` | 首次传到手机，允许「安装未知应用」后安装。之后应用会启动时自动检查（也可在 **设置 → 版本更新** 手动点「检查更新」）；点「下载并更新到 vX」会下载并校验 APK，再打开系统安装器，用户确认安装即可覆盖升级。普通 Android 应用不能静默覆盖自身；APK 由 CI 用仓库 Secrets 中的个人签名密钥签名 |
 
-另外还有两份同名 `.sha256` 校验文件与机器可读更新清单 `latest.json`（PC 更新器只读取其中的 `win-x64` 键）。
+另外还有两份同名 `.sha256` 校验文件与机器可读更新清单 `latest.json`（`win-x64` 给 PC 更新器，`android` 给 Android 更新器；两边都先校验 SHA-256 再安装）。
 PC 自动替换只支持可写的 Windows 绿色版目录（不要放到 `bin\Debug` 或只读的 Program Files），其他情况可打开发布页手动下载。
+Android 直连 GitHub 失败时，可在手机系统里开启代理 / VPN 后重试，或点「打开发布页」用浏览器下载最新 `android.apk`；应用不内置第三方免费代理，避免更新被不可信代理篡改。
 
 详细步骤、资产格式与排障（404 / 超时 / 更新回滚日志）见 [docs/github-releases.md](docs/github-releases.md)。
 
@@ -512,7 +513,7 @@ PC 自动替换只支持可写的 Windows 绿色版目录（不要放到 `bin\De
 - 桌面端把日志写入 `程序目录/Logs/`，只读目录会静默降级，不影响使用。
 - Web 端受浏览器同源策略限制，腾讯 / 同花顺 / 东方财富接口均无 CORS 响应头，
   直连会被拦截；如需在浏览器里用真实行情，请自建代理（见数据源文档）或使用离线演示数据。
-- Android 端首次启动需要联网权限（已在 Manifest 声明），窄屏自动进入抽屉布局。
+- Android 端首次启动需要联网权限（已在 Manifest 声明），窄屏自动进入抽屉布局；应用内更新复用 GitHub Releases（系统代理 / VPN 可帮助访问）。
 
 ---
 
