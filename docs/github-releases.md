@@ -166,6 +166,10 @@ Android 用户也可以用发布页手动下载最新 `android.apk` 覆盖安装
 
 ### Android 应用内更新（v1.0.2+ 内置，v1.0.3+ 自动代理回退）
 
+当前 Android 设置页截图（LuminaUI，深色；已在 Android 14 模拟器验证）：
+
+![Android 设置页 · 版本更新](images/lumina-android-settings.png)
+
 1. **先安装一次带更新器的 APK。** 目前只有 `v1.0.2` 及之后的 Android 包内置应用内更新；`v1.0.1` 及更早的 APK 需要一个手动安装的过渡版本（从 Releases 下载 `StockLab-<版本>-android.apk`）。
 2. 打开应用后会自动检查一次 GitHub Releases 的 `latest.json`（只检查，不下载）；也可以在 **设置 → 版本更新** 中点「检查更新」。发现新版本时卡片显示 **「下载并更新到 vX」**。
 3. 点击后，应用读取 `assets["android"]`，把 APK 流式下载到 `cache/updates/`，显示下载进度，并校验文件大小与 SHA-256。校验不通过会删除文件，不会交给安装器。
@@ -190,28 +194,28 @@ Android 上更新包由系统安装器校验 **包名 + 签名证书** 与已安
 - **Android 自动检查失败但应用可正常用**：只影响版本更新提示。v1.0.3+ 直连失败会自动尝试 `ghproxy.net` / `gh-proxy.com`；若仍失败，可在系统开启 VPN / 代理后点「检查更新」，或手动安装新版 APK。v1.0.2 没有代理回退，网络屏蔽 GitHub 时需手动安装 v1.0.3+。
 - **Android 下载 / 校验失败**：会删除未通过校验的 APK 并显示原因；重试即可，必要时从发布页手动下载。
 - **检查更新正常但没有更新按钮**：确认 `latest.json` 的 `version` 大于程序当前版本；Release 必须标记为 Latest 且非 Pre-release / draft。
-- 仅用于本地验证 / 镜像：环境变量 `STOCKLAB_UPDATE_MANIFEST_URL` 可覆盖 `latest.json` 地址（资产地址仍取清单里的 `assets["win-x64"].url`；本次需求的正式流程不需要设置它）。
+- 仅用于本地验证：环境变量 `STOCKLAB_UPDATE_MANIFEST_URL` 可覆盖 `latest.json` 地址（Debug Android 还可用 cache 下的测试 feed 文件，Release 不含这个调试入口）；正式流程不需要设置。PC 下载 `assets["win-x64"]`，Android 下载 `assets["android"]`。
 
 ## latest.json 格式（CI 生成）
 
 ```json
 {
-  "version": "1.0.1",
-  "tag": "v1.0.1",
-  "releaseUrl": "https://github.com/Zjl-shanxi/StockLab/releases/tag/v1.0.1",
-  "publishedAt": "2026-12-28T04:55:32Z",
+  "version": "1.0.3",
+  "tag": "v1.0.3",
+  "releaseUrl": "https://github.com/Zjl-shanxi/StockLab/releases/tag/v1.0.3",
+  "publishedAt": "2026-12-28T08:04:24Z",
   "assets": {
     "win-x64": {
-      "file": "StockLab-1.0.1-pc-win-x64.zip",
-      "size": 74392498,
-      "sha256": "623f32177726173aac9e6931b8fd8c23ea2f4ca66a18f693831accb62fcb0fc2",
-      "url": "https://github.com/Zjl-shanxi/StockLab/releases/download/v1.0.1/StockLab-1.0.1-pc-win-x64.zip"
+      "file": "StockLab-1.0.3-pc-win-x64.zip",
+      "size": 74398599,
+      "sha256": "3d06fe8152eff094b787b900a5f93e67be45554b7266fa3a653d758dc8ffdb88",
+      "url": "https://github.com/Zjl-shanxi/StockLab/releases/download/v1.0.3/StockLab-1.0.3-pc-win-x64.zip"
     },
     "android": {
-      "file": "StockLab-1.0.1-android.apk",
-      "size": 80879433,
-      "sha256": "594b04e5c98b15f8fe832257fec77622ec6d3c0797fbfe52fa8c591992f6a2ad",
-      "url": "https://github.com/Zjl-shanxi/StockLab/releases/download/v1.0.1/StockLab-1.0.1-android.apk",
+      "file": "StockLab-1.0.3-android.apk",
+      "size": 80961504,
+      "sha256": "eb4ee47cb7a20c56ec2589439669c3ac437052141bd19879e5780eda88d00b7b",
+      "url": "https://github.com/Zjl-shanxi/StockLab/releases/download/v1.0.3/StockLab-1.0.3-android.apk",
       "minSdk": 34
     }
   }
