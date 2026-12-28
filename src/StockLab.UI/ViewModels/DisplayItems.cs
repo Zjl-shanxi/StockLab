@@ -21,7 +21,7 @@ public sealed class StatItem : ViewModelBase
 
     private string _sub = string.Empty;
 
-    private IBrush _valueBrush = Brushes.White;
+    private IBrush _valueBrush = Palette.Text;   // 跟随主题，避免浅色下白字看不见
 
     private IBrush _accentBrush = Brushes.Gray;
 

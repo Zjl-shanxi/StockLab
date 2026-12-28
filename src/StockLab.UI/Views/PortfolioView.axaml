@@ -5,6 +5,8 @@
              xmlns:vm="using:StockLab.UI.ViewModels"
              xmlns:models="using:StockLab.Core.Models"
              xmlns:controls="using:StockLab.UI.Controls"
+             xmlns:lumina="using:LuminaUI.Controls"
+             xmlns:shared="using:StockLab.UI.Views.Shared"
              x:Class="StockLab.UI.Views.PortfolioView"
              x:DataType="vm:PortfolioViewModel"
              d:DesignHeight="900"
@@ -16,7 +18,7 @@
         <vm:PortfolioViewModel />
     </Design.DataContext>
 
-    <Grid x:Name="Root" ColumnDefinitions="352,*">
+    <Grid x:Name="Root" RowDefinitions="*" ColumnDefinitions="352,*">
 
         <!--  ======================  左侧：持仓维护 / 偏离率 / 字段  ======================  -->
         <Border x:Name="SidePanel"
@@ -28,7 +30,7 @@
                 <StackPanel x:Name="LeftHost" Margin="18,16,16,28" Spacing="13">
 
                     <!--  持仓维护  -->
-                    <Border Classes="Card">
+                    <Border Classes="Card" Tag="edit">
                         <StackPanel Spacing="11">
                             <TextBlock Classes="SectionTitle" Text="持仓维护" />
                             <StackPanel Spacing="7">
@@ -53,6 +55,18 @@
                                                    Value="{Binding EditShares}" />
                                 </StackPanel>
                             </Grid>
+                            <Grid ColumnDefinitions="*,10,*" Margin="0,8,0,0">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Classes="FieldLabel" Text="今日买入(股)" />
+                                    <NumericUpDown Height="32" Minimum="0" Maximum="100000000"
+                                                   Value="{Binding EditTodayBuyShares}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="4">
+                                    <TextBlock Classes="FieldLabel" Text="今日买入价" />
+                                    <NumericUpDown Height="32" Minimum="0" Maximum="100000" Increment="0.01"
+                                                   Value="{Binding EditTodayBuyPrice}" />
+                                </StackPanel>
+                            </Grid>
                             <Grid ColumnDefinitions="*,10,*">
                                 <Button Height="38"
                                         Classes="Primary"
@@ -73,75 +87,32 @@
                                     HorizontalContentAlignment="Center"
                                     VerticalContentAlignment="Center"
                                     ToolTip.Tip="把输入框里的代码加入自选，只跟踪价格，不参与成本与盈亏" />
-                            <Button Height="32"
-                                    Margin="0,6,0,0"
-                                    Classes="Ghost"
-                                    Click="OnImportImageClick"
-                                    Content="导入持仓截图（AI 识别）"
-                                    FontSize="11.5"
-                                    HorizontalContentAlignment="Center"
-                                    VerticalContentAlignment="Center"
-                                    ToolTip.Tip="发送持仓截图，AI 识别出代码/成本/数量后由你确认" />
-                            <TextBlock FontSize="10.5"
-                                       Foreground="{DynamicResource BrushTextMuted}"
-                                       IsVisible="{Binding HasImportCandidates}"
-                                       Text="{Binding ImportStatus}"
-                                       TextWrapping="Wrap" />
-                            <ItemsControl ItemsSource="{Binding ImportRows}"
-                                          IsVisible="{Binding HasImportCandidates}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:ImportRow">
-                                        <Grid ColumnDefinitions="Auto,80,*,70,70" Margin="0,2">
-                                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" />
-                                            <TextBlock Grid.Column="1" FontSize="11" VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource BrushTextSecondary}"
-                                                       Text="{Binding Code}" />
-                                            <TextBlock Grid.Column="2" FontSize="11.5" VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource BrushText}"
-                                                       Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Grid.Column="3" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                       FontFamily="{DynamicResource FontNumber}"
-                                                       Foreground="{DynamicResource BrushTextSecondary}"
-                                                       Text="{Binding Cost}" />
-                                            <TextBlock Grid.Column="4" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                       FontFamily="{DynamicResource FontNumber}"
-                                                       Foreground="{DynamicResource BrushTextSecondary}"
-                                                       Text="{Binding Shares}" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasImportCandidates}">
-                                <Button Height="30" Padding="12,0" Classes="Primary" FontSize="11"
-                                        Command="{Binding ConfirmImportCommand}" Content="确认导入"
-                                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
-                                <Button Height="30" Padding="12,0" Classes="Ghost" FontSize="11"
-                                        Command="{Binding CancelImportCommand}" Content="取消"
-                                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
-                            </StackPanel>
-                            <TextBlock FontSize="10.5"
-                                       Foreground="{DynamicResource BrushTextMuted}"
-                                       IsVisible="{Binding !HasImportCandidates}"
-                                       Text="{Binding ImportStatus}"
-                                       TextWrapping="Wrap" />
                             <TextBlock Classes="FieldHint" Text="点击表格任意一行可载入其成本与数量，改完再点「保存持仓」。" />
-                            <StackPanel Spacing="6">
-                                <Button Height="28"
-                                        Padding="10,0"
-                                        HorizontalAlignment="Left"
-                                        Classes="Ghost"
-                                        Command="{Binding OpenSettingsFolderCommand}"
-                                        Content="打开配置目录"
-                                        FontSize="11" />
-                                <TextBlock Classes="FieldHint"
-                                           Text="{Binding SettingsPathText}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
+                            <Expander Header="高级 · 缓存与配置" Padding="0" FontSize="11">
+                                <StackPanel Spacing="6" Margin="0,6,0,0">
+                                    <Button Height="28"
+                                            Padding="10,0"
+                                            HorizontalAlignment="Left"
+                                            Classes="Ghost"
+                                            Command="{Binding OpenSettingsFolderCommand}"
+                                            Content="打开配置目录"
+                                            FontSize="11" />
+                                    <TextBlock Margin="0,4,0,0" FontSize="10"
+                                               Foreground="{DynamicResource BrushTextMuted}"
+                                               Text="{Binding BarCacheText}" TextWrapping="Wrap" />
+                                    <Button Height="26" Padding="10,0" Margin="0,4,0,0" Classes="Ghost" FontSize="11"
+                                            Command="{Binding ClearCacheCommand}" Content="清空本地缓存"
+                                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                                    <TextBlock Classes="FieldHint"
+                                               Text="{Binding SettingsPathText}"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Expander>
                         </StackPanel>
                     </Border>
 
                     <!--  偏离率参数  -->
-                    <Border Classes="Card">
+                    <Border Classes="Card" Tag="deviation">
                         <StackPanel Spacing="11">
                             <TextBlock Classes="SectionTitle" Text="偏离率参数" />
                             <StackPanel Spacing="7">
@@ -151,6 +122,7 @@
                                                Maximum="250"
                                                Minimum="2"
                                                Value="{Binding MaPeriodValue}" />
+                                <controls:HelpNote Text="均线周期：决定偏离率的参照线。周期越长，均线越平滑、反应越慢，买卖信号更少；周期越短，信号更多但更容易被短期震荡骗线。" />
                             </StackPanel>
                             <Grid ColumnDefinitions="*,10,*">
                                 <StackPanel Spacing="7">
@@ -160,6 +132,7 @@
                                                    Maximum="-0.1"
                                                    Minimum="-50"
                                                    Value="{Binding BuyDeviationValue}" />
+                                    <controls:HelpNote Text="买入偏离率：低于均线多少 % 才标记买入区。数值越负，条件越严格，信号越少。" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2" Spacing="7">
                                     <TextBlock Classes="FieldLabel" Text="卖出（≥）" />
@@ -168,6 +141,7 @@
                                                    Maximum="50"
                                                    Minimum="0.1"
                                                    Value="{Binding SellDeviationValue}" />
+                                    <controls:HelpNote Text="卖出偏离率：高于均线多少 % 标记卖出区。数值越小，越容易触发，卖点更频繁。" />
                                 </StackPanel>
                             </Grid>
                             <TextBlock Classes="FieldHint" Text="偏离率 =（现价 - 均线）/ 均线 × 100；触碰阈值即在「信号」列标出买入区 / 卖出区。" />
@@ -175,7 +149,7 @@
                     </Border>
 
                     <!--  显示字段  -->
-                    <Border Classes="Card">
+                    <Border Classes="Card" Tag="fields">
                         <StackPanel Spacing="10">
                             <Grid ColumnDefinitions="*,Auto,Auto">
                                 <TextBlock Classes="SectionTitle" Text="显示字段" VerticalAlignment="Center" />
@@ -219,7 +193,7 @@
                     </Border>
 
                     <!--  行情  -->
-                    <Border Classes="Card">
+                    <Border Classes="Card" Tag="header">
                         <StackPanel Spacing="10">
                             <TextBlock Classes="SectionTitle" Text="行情" />
                             <Button Classes="Primary"
@@ -257,6 +231,13 @@
                     BorderThickness="0,0,0,1">
                 <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                     <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="SidebarToggle"
+                                    IsVisible="False"
+                                    Height="26" Padding="10,0" Margin="0,0,8,0" Classes="Ghost"
+                                    FontSize="11"
+                                    Click="OnSidebarToggleClick"
+                                    Content="☰ 面板"
+                                    VerticalContentAlignment="Center" />
                         <TextBlock Margin="0,0,4,0"
                                    VerticalAlignment="Center"
                                    FontSize="10.5"
@@ -301,103 +282,108 @@
                           VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="WidgetHost" Margin="20,16,22,30" Spacing="13">
 
-                <!--  标题区  -->
-                <Border Padding="18,16" Classes="Card">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <StackPanel Spacing="8">
-                            <TextBlock FontSize="22"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource BrushText}"
-                                       Text="持仓总览" />
-                            <TextBlock FontSize="12"
-                                       Foreground="{DynamicResource BrushTextSecondary}"
-                                       Text="{Binding SummaryText}" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Ellipse Width="7"
-                                         Height="7"
-                                         VerticalAlignment="Center"
-                                         Fill="{Binding StatusBrush}" />
-                                <TextBlock FontSize="11"
+                <!--  组合摘要横幅：页名已由 LuminaShell 顶栏承担，这里不再重复  -->
+                <lumina:LuminaCard Padding="0">
+                    <Grid ColumnDefinitions="4,*">
+                        <Border Background="{DynamicResource BrushAccentGradient}"
+                                CornerRadius="14,0,0,14" />
+                        <Grid x:Name="HeroGrid"
+                              Grid.Column="1"
+                              Margin="18,14,16,14"
+                              ColumnDefinitions="*,Auto">
+                            <StackPanel Spacing="7">
+                                <StackPanel Orientation="Horizontal" Spacing="9">
+                                    <TextBlock FontSize="16"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BrushText}"
+                                               Text="组合概况"
+                                               VerticalAlignment="Center" />
+                                    <Border VerticalAlignment="Center"
+                                            Background="{DynamicResource BrushAccentSoft}"
+                                            CornerRadius="10"
+                                            Padding="9,3"
+                                            IsVisible="{Binding HasSourceText}">
+                                        <TextBlock FontSize="10.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource BrushAccent}"
+                                                   Text="{Binding SourceText}" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock FontSize="12.5"
                                            Foreground="{DynamicResource BrushTextSecondary}"
-                                           Text="{Binding StatusText}" />
-                                <TextBlock VerticalAlignment="Center"
-                                           FontSize="11"
+                                           Text="{Binding SummaryText}"
+                                           TextWrapping="Wrap" />
+                                <WrapPanel Orientation="Horizontal" ItemSpacing="12">
+                                    <StackPanel Orientation="Horizontal" Spacing="7">
+                                        <Ellipse Width="7"
+                                                 Height="7"
+                                                 VerticalAlignment="Center"
+                                                 Fill="{Binding StatusBrush}" />
+                                        <TextBlock FontSize="11"
+                                                   Foreground="{DynamicResource BrushTextSecondary}"
+                                                   Text="{Binding StatusText}" />
+                                    </StackPanel>
+                                    <TextBlock VerticalAlignment="Center"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource BrushTextMuted}"
+                                               Text="{Binding QuoteStatusText}" />
+                                </WrapPanel>
+                            </StackPanel>
+                            <StackPanel x:Name="HeroActions"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        HorizontalAlignment="Right"
+                                        Spacing="7">
+                                <TextBlock x:Name="HeroUpdatedText"
+                                           HorizontalAlignment="Right"
+                                           FontSize="10.5"
                                            Foreground="{DynamicResource BrushTextMuted}"
-                                           Text="{Binding QuoteStatusText}" />
+                                           Text="{Binding LastUpdatedText}" />
+                                <WrapPanel x:Name="HeroActionPanel"
+                                           HorizontalAlignment="Right"
+                                           Orientation="Horizontal"
+                                           ItemSpacing="6">
+                                    <Button Height="28"
+                                            Padding="12,0"
+                                            Classes="Ghost Small"
+                                            Command="{Binding ToggleMonitorCommand}"
+                                            Content="{Binding MonitorButtonText}" />
+                                    <Button x:Name="ScreenActionButton"
+                                            Height="28"
+                                            Padding="12,0"
+                                            Classes="Ghost Small"
+                                            Click="OnScreenClick"
+                                            Content="大屏"
+                                            ToolTip.Tip="全屏大屏监测（桌面端）" />
+                                    <Button x:Name="FloatingActionButton"
+                                            Height="28"
+                                            Padding="12,0"
+                                            Classes="Ghost Small"
+                                            Click="OnFloatingClick"
+                                            Content="浮窗"
+                                            ToolTip.Tip="置顶浮窗监测（桌面端）" />
+                                    <Button Height="28"
+                                            Padding="12,0"
+                                            Classes="Ghost Small"
+                                            Command="{Binding ToggleLayoutCommand}"
+                                            Content="自定义"
+                                            ToolTip.Tip="自定义卡片顺序与显隐" />
+                                </WrapPanel>
                             </StackPanel>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1"
-                                    VerticalAlignment="Top"
-                                    HorizontalAlignment="Right"
-                                    Spacing="5">
-                            <Border HorizontalAlignment="Right"
-                                    Background="{DynamicResource BrushPanelSoft}"
-                                    CornerRadius="8"
-                                    Padding="10,5">
-                                <TextBlock FontSize="11"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource BrushAccent}"
-                                           Text="{Binding SourceText}" />
-                            </Border>
-                            <TextBlock HorizontalAlignment="Right"
-                                       FontSize="10.5"
-                                       Foreground="{DynamicResource BrushTextMuted}"
-                                       Text="{Binding LastUpdatedText}" />
-                            <StackPanel HorizontalAlignment="Right"
-                                        Margin="0,4,0,0"
-                                        Orientation="Horizontal"
-                                        Spacing="6">
-                                <Button Height="28"
-                                        Padding="12,0"
-                                        Classes="Ghost"
-                                        Command="{Binding ToggleMonitorCommand}"
-                                        Content="{Binding MonitorButtonText}"
-                                        FontSize="11"
-                                        HorizontalContentAlignment="Center"
-                                        VerticalContentAlignment="Center" />
-
-                                <Button Height="28"
-                                        Padding="12,0"
-                                        Classes="Ghost"
-                                        Click="OnScreenClick"
-                                        Content="大屏"
-                                        FontSize="11"
-                                        HorizontalContentAlignment="Center"
-                                        VerticalContentAlignment="Center"
-                                        ToolTip.Tip="全屏大屏监测（桌面端）" />
-                                <Button Height="28"
-                                        Padding="12,0"
-                                        Classes="Ghost"
-                                        Click="OnFloatingClick"
-                                        Content="浮窗"
-                                        FontSize="11"
-                                        HorizontalContentAlignment="Center"
-                                        VerticalContentAlignment="Center"
-                                        ToolTip.Tip="置顶浮窗监测（桌面端）" />
-                                <Button Height="28"
-                                        Padding="12,0"
-                                        Classes="Ghost"
-                                        Command="{Binding ToggleLayoutCommand}"
-                                        Content="自定义"
-                                        FontSize="11"
-                                        HorizontalContentAlignment="Center"
-                                        VerticalContentAlignment="Center"
-                                        ToolTip.Tip="自定义卡片顺序与显隐" />
-                            </StackPanel>
-                        </StackPanel>
+                        </Grid>
                     </Grid>
-                </Border>
+                </lumina:LuminaCard>
 
                 <!--  KPI  -->
                 <ItemsControl ItemsSource="{Binding Stats}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <WrapPanel />
+                            <UniformGrid x:Name="KpiPanel" Columns="3" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:StatItem">
-                            <Border Classes="Kpi">
+                            <lumina:LuminaCard Classes="Kpi" Padding="14,12" Margin="0,0,10,10">
                                 <StackPanel Spacing="7">
                                     <StackPanel Orientation="Horizontal" Spacing="7">
                                         <Border Width="3"
@@ -407,25 +393,32 @@
                                                 CornerRadius="2" />
                                         <TextBlock Classes="KpiLabel" Text="{Binding Label}" />
                                     </StackPanel>
-                                    <TextBlock Classes="KpiValue"
-                                               Foreground="{Binding ValueBrush}"
-                                               Text="{Binding Value}" />
+                                    <!--  大额数字（如千万 / 亿级盈亏）用单行自动缩小，避免在手机 2 列卡片里被截断或折成半行  -->
+                                    <Viewbox Stretch="Uniform"
+                                             StretchDirection="DownOnly"
+                                             HorizontalAlignment="Left"
+                                             ToolTip.Tip="{Binding Value}">
+                                        <TextBlock Classes="KpiValue"
+                                                   Foreground="{Binding ValueBrush}"
+                                                   Text="{Binding Value}" />
+                                    </Viewbox>
                                     <TextBlock Classes="KpiSub" Text="{Binding Sub}" />
                                 </StackPanel>
-                            </Border>
+                            </lumina:LuminaCard>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
                 <!--  持仓明细  -->
-                <Border Classes="Card">
+                <Border Classes="Card" Tag="table">
                     <TabControl Padding="0">
                         <TabItem Header="持仓">
                     <StackPanel Spacing="10">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Classes="CardTitle" Text="持仓明细" />
-                                <TextBlock VerticalAlignment="Center"
+                                <TextBlock x:Name="HoldingsHint"
+                                           VerticalAlignment="Center"
                                            FontSize="11"
                                            Foreground="{DynamicResource BrushTextMuted}"
                                            Text="盈亏 = 上月前累计 + 本月浮动（本月以上月最后一个交易日收盘为基准）· 点击行可载入左侧编辑" />
@@ -529,7 +522,8 @@
                     </StackPanel>
                                         </TabItem>
                         <TabItem Header="自选（不计成本）">
-                    <StackPanel Spacing="9">
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="9" MinWidth="760">
                         <Grid ColumnDefinitions="Auto,*,Auto">
                             <TextBlock Classes="CardTitle" Text="自选" VerticalAlignment="Center" />
                             <TextBlock Grid.Column="1"
@@ -590,11 +584,253 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </StackPanel>
+                    </ScrollViewer>
                                         </TabItem>
+                            <!--  提醒策略（四类条件 + 编辑 / 启停 / 删除）  -->
+                            <TabItem Header="提醒">
+                                <shared:AlertStrategyView />
+                            </TabItem>
                     </TabControl>
                 </Border>
 
-                <Border Classes="Card">
+                <!--  ====================  组合净值 · 复盘  ====================  -->
+                <Border Classes="Card" Tag="equity">
+                    <StackPanel Spacing="9">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <TextBlock Classes="CardTitle" Text="组合净值 · 复盘" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="10.5"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       Text="{Binding EquitySummaryText}" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+
+                        <Border Height="152" Background="{DynamicResource BrushPanelSoft}" CornerRadius="10" Padding="4">
+                            <controls:EquityCurveView Height="144"
+                                                      Points="{Binding EquityPoints}"
+                                                      LineBrush="{DynamicResource BrushUp}"
+                                                      BenchmarkBrush="{DynamicResource BrushTextMuted}"
+                                                      GridBrush="{DynamicResource BrushBorderSoft}" />
+                        </Border>
+
+                        <TextBlock FontSize="10"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="{Binding EquityNoteText}"
+                                   TextWrapping="Wrap" />
+
+                        <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="10">
+                            <Border Padding="10,7" Background="{DynamicResource BrushPanelSoft}" CornerRadius="9">
+                                <StackPanel Spacing="1">
+                                    <TextBlock FontSize="13" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BrushUp}" Text="{Binding EquityReturnText}" />
+                                    <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="区间收益" />
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="1" Padding="10,7" Background="{DynamicResource BrushPanelSoft}" CornerRadius="9">
+                                <StackPanel Spacing="1">
+                                    <TextBlock FontSize="13" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BrushTextSecondary}" Text="{Binding EquityBenchmarkText}" />
+                                    <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="同期沪深300" />
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="2" Padding="10,7" Background="{DynamicResource BrushPanelSoft}" CornerRadius="9">
+                                <StackPanel Spacing="1">
+                                    <TextBlock FontSize="13" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BrushDown}" Text="{Binding EquityDrawdownText}" />
+                                    <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="最大回撤" />
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="3" Padding="10,7" Background="{DynamicResource BrushPanelSoft}" CornerRadius="9">
+                                <StackPanel Spacing="1">
+                                    <TextBlock FontSize="13" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BrushText}" Text="{Binding EquityWinRateText}" />
+                                    <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="上涨交易日占比" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                    </StackPanel>
+                </Border>
+
+                <!--  分析面板：因子诊断 / 风险指标 / K线 / 盘口 / 热门板块 / 异动空间 / 相关资讯 用 Tab 切换，减少页面高度  -->
+                <Border Classes="Card" Tag="analysis">
+                    <StackPanel Spacing="10">
+                        <WrapPanel Orientation="Horizontal" ItemSpacing="6">
+                            <Button x:Name="AnalysisTab_factor" Classes="Chip" Margin="0" Tag="factor"
+                                    Click="OnAnalysisTabClick" Content="因子诊断" />
+                            <Button x:Name="AnalysisTab_risk" Classes="Chip" Margin="0" Tag="risk"
+                                    Click="OnAnalysisTabClick" Content="风险指标" />
+                            <Button x:Name="AnalysisTab_detail" Classes="Chip" Margin="0" Tag="detail"
+                                    Click="OnAnalysisTabClick" Content="K线详情" />
+                            <Button x:Name="AnalysisTab_book" Classes="Chip" Margin="0" Tag="book"
+                                    Click="OnAnalysisTabClick" Content="盘口五档" />
+                            <Button x:Name="AnalysisTab_sector" Classes="Chip" Margin="0" Tag="sector"
+                                    Click="OnAnalysisTabClick" Content="热门板块" />
+                            <Button x:Name="AnalysisTab_space" Classes="Chip" Margin="0" Tag="space"
+                                    Click="OnAnalysisTabClick" Content="异动空间" />
+                            <Button x:Name="AnalysisTab_research" Classes="Chip" Margin="0" Tag="research"
+                                    Click="OnAnalysisTabClick" Content="相关资讯" />
+                        </WrapPanel>
+                        <StackPanel x:Name="AnalysisPaneHost" Spacing="0">
+                <Border Classes="TabPane" x:Name="AnalysisPane_factor" Tag="factor" IsVisible="False">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock Classes="CardTitle" Text="持仓因子诊断" />
+                            <TextBlock Grid.Column="1"
+                                       Margin="10,0,0,0"
+                                       VerticalAlignment="Center"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       Text="{Binding FactorCaption}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding FactorCaption}" />
+                        </Grid>
+                        <StackPanel Spacing="3">
+                            <controls:HelpNote Text="新手说明 · 动量 60日 / RS60：看近 60 个交易日的涨幅力度，以及相对沪深300 的超额收益。数值越高说明走势越强；但涨得太快也可能透支、临近回撤。" />
+                            <controls:HelpNote Text="趋势 / RSI / MACD / ADX：趋势看 MA20 是否站上 MA60、均线是否抬升；RSI(14) &gt;70 偏热、&lt;30 偏冷；MACD(12,26,9) 柱 = 2×(DIF−DEA)，由负转正偏多、由正转负偏空；ADX(14) &gt;25 趋势较强、&lt;20 多为震荡。用来判断趋势策略当前是否适用，影响买卖时机而不是保证收益。" />
+                            <controls:HelpNote Text="波动 / ATR / 量比 / 夏普 / 回撤 / Beta / 风险贡献：波动和 ATR 越大，净值起伏与止损幅度越大；量比 = 近5日均量 ÷ 前20日均量，&gt;1 为放量，影响突破可信度；夏普越高表示单位波动争取到的回报越多；回撤是历史最大浮亏；Beta 是相对大盘的弹性；风险贡献是这只票对组合波动的贡献，越高越该控制权重；综合分只表示组内相对排名。" />
+                        </StackPanel>
+                        <ItemsControl ItemsSource="{Binding FactorItems}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid x:Name="FactorStatsPanel" Columns="3" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:StatItem">
+                                    <Border Margin="0,0,8,8"
+                                            Padding="12,8"
+                                            Background="{DynamicResource BrushPanelSoft}"
+                                            CornerRadius="10">
+                                        <StackPanel Spacing="3">
+                                            <TextBlock FontSize="10.5"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
+                                                        Text="{Binding Label}"
+                                                        TextWrapping="Wrap" />
+                                            <TextBlock FontFamily="{DynamicResource FontNumber}"
+                                                       FontSize="17"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{Binding ValueBrush}"
+                                                       Text="{Binding Value}" />
+                                            <TextBlock FontSize="9.5"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
+                                                        Text="{Binding Sub}"
+                                                        TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock FontSize="10.5"
+                                   Foreground="{DynamicResource BrushTextSecondary}"
+                                   Text="{Binding FactorSummaryText}"
+                                   TextWrapping="Wrap" />
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel Spacing="2" MinWidth="870">
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="10,2,10,0">
+                                    <TextBlock Width="100" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" Text="名称 / 代码" />
+                                    <TextBlock Width="42" FontSize="10" TextAlignment="Right" Foreground="{DynamicResource BrushTextMuted}" Text="权重" />
+                                    <TextBlock Width="56" FontSize="10" TextAlignment="Right" Foreground="{DynamicResource BrushTextMuted}" Text="60日动量" />
+                                    <TextBlock Width="52" FontSize="10" TextAlignment="Right" Foreground="{DynamicResource BrushTextMuted}" Text="RS60" />
+                                    <TextBlock Width="48" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" Text="趋势" />
+                                    <TextBlock Width="38" FontSize="10" TextAlignment="Right" Foreground="{DynamicResource BrushTextMuted}" Text="RSI14" />
+                                    <TextBlock Width="50" FontSize="10" TextAlignment="Right" Foreground="{DynamicResource BrushTextMuted}" Text="MACD柱" />
+                                    <TextBlock Width="38" FontSize="10" TextAlignment="Right" Foreground="{DynamicResource BrushTextMuted}" Text="ADX14" />
+                                    <TextBlock Width="46" FontSize="10" TextAlignment="Right" Foreground="{DynamicResource BrushTextMuted}" Text="波动60" />
+                                    <TextBlock Width="34" FontSize="10" TextAlignment="Right" Foreground="{DynamicResource BrushTextMuted}" Text="量比" />
+                                    <TextBlock Width="40" FontSize="10" TextAlignment="Right" Foreground="{DynamicResource BrushTextMuted}" Text="ATR14" />
+                                    <TextBlock Width="44" FontSize="10" TextAlignment="Right" Foreground="{DynamicResource BrushTextMuted}" Text="夏普60" />
+                                    <TextBlock Width="58" FontSize="10" TextAlignment="Right" Foreground="{DynamicResource BrushTextMuted}" Text="250日回撤" />
+                                    <TextBlock Width="48" FontSize="10" TextAlignment="Right" Foreground="{DynamicResource BrushTextMuted}" Text="风险贡献" />
+                                    <TextBlock Width="44" FontSize="10" TextAlignment="Right" Foreground="{DynamicResource BrushTextMuted}" Text="综合分" />
+                                </StackPanel>
+                                <Border Height="1" Background="{DynamicResource BrushBorderSoft}" />
+                                <ItemsControl ItemsSource="{Binding FactorRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:FactorRowVm">
+                                            <Border Margin="0,0,0,4"
+                                                    Padding="10,5"
+                                                    Background="{DynamicResource BrushPanelSoft}"
+                                                    CornerRadius="8">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <StackPanel Width="100" Spacing="1" VerticalAlignment="Center">
+                                                        <TextBlock FontSize="11.5"
+                                                                   Foreground="{DynamicResource BrushText}"
+                                                                   Text="{Binding Name}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock FontSize="9"
+                                                                   FontFamily="{DynamicResource FontNumber}"
+                                                                   Foreground="{DynamicResource BrushTextMuted}"
+                                                                   Text="{Binding Symbol}" />
+                                                    </StackPanel>
+                                                    <TextBlock Width="42" VerticalAlignment="Center" TextAlignment="Right"
+                                                               FontFamily="{DynamicResource FontNumber}" FontSize="11"
+                                                               Foreground="{DynamicResource BrushTextSecondary}"
+                                                               Text="{Binding WeightText}" />
+                                                    <TextBlock Width="56" VerticalAlignment="Center" TextAlignment="Right"
+                                                               FontFamily="{DynamicResource FontNumber}" FontSize="11"
+                                                               Foreground="{Binding ReturnBrush}"
+                                                               Text="{Binding Return60Text}" />
+                                                    <TextBlock Width="52" VerticalAlignment="Center" TextAlignment="Right"
+                                                               FontFamily="{DynamicResource FontNumber}" FontSize="11"
+                                                               Foreground="{Binding RsBrush}"
+                                                               Text="{Binding Rs60Text}" />
+                                                    <TextBlock Width="48" VerticalAlignment="Center"
+                                                               FontSize="11"
+                                                               Foreground="{Binding TrendBrush}"
+                                                               Text="{Binding TrendText}" />
+                                                    <TextBlock Width="38" VerticalAlignment="Center" TextAlignment="Right"
+                                                               FontFamily="{DynamicResource FontNumber}" FontSize="11"
+                                                               Foreground="{Binding RsiBrush}"
+                                                               Text="{Binding RsiText}" />
+                                                    <TextBlock Width="50" VerticalAlignment="Center" TextAlignment="Right"
+                                                               FontFamily="{DynamicResource FontNumber}" FontSize="11"
+                                                               Foreground="{Binding MacdBrush}"
+                                                               Text="{Binding MacdText}" />
+                                                    <TextBlock Width="38" VerticalAlignment="Center" TextAlignment="Right"
+                                                               FontFamily="{DynamicResource FontNumber}" FontSize="11"
+                                                               Foreground="{Binding AdxBrush}"
+                                                               Text="{Binding AdxText}" />
+                                                    <TextBlock Width="46" VerticalAlignment="Center" TextAlignment="Right"
+                                                               FontFamily="{DynamicResource FontNumber}" FontSize="11"
+                                                               Foreground="{DynamicResource BrushTextSecondary}"
+                                                               Text="{Binding Vol60Text}" />
+                                                    <TextBlock Width="34" VerticalAlignment="Center" TextAlignment="Right"
+                                                               FontFamily="{DynamicResource FontNumber}" FontSize="11"
+                                                               Foreground="{DynamicResource BrushTextSecondary}"
+                                                               Text="{Binding VolumeRatioText}" />
+                                                    <TextBlock Width="40" VerticalAlignment="Center" TextAlignment="Right"
+                                                               FontFamily="{DynamicResource FontNumber}" FontSize="11"
+                                                               Foreground="{DynamicResource BrushTextSecondary}"
+                                                               Text="{Binding AtrText}" />
+                                                    <TextBlock Width="44" VerticalAlignment="Center" TextAlignment="Right"
+                                                               FontFamily="{DynamicResource FontNumber}" FontSize="11"
+                                                               Foreground="{DynamicResource BrushTextSecondary}"
+                                                               Text="{Binding SharpeText}" />
+                                                    <TextBlock Width="58" VerticalAlignment="Center" TextAlignment="Right"
+                                                               FontFamily="{DynamicResource FontNumber}" FontSize="11"
+                                                               Foreground="{Binding DrawdownBrush}"
+                                                               Text="{Binding MaxDrawdownText}" />
+                                                    <TextBlock Width="48" VerticalAlignment="Center" TextAlignment="Right"
+                                                               FontFamily="{DynamicResource FontNumber}" FontSize="11"
+                                                               Foreground="{Binding RiskBrush}"
+                                                               Text="{Binding RiskContributionText}" />
+                                                    <TextBlock Width="44" VerticalAlignment="Center" TextAlignment="Right"
+                                                               FontFamily="{DynamicResource FontNumber}" FontSize="11.5" FontWeight="SemiBold"
+                                                               Foreground="{Binding ScoreBrush}"
+                                                               Text="{Binding ScoreText}" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <TextBlock FontSize="10"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   TextWrapping="Wrap"
+                                   Text="综合分 = 当前持仓组内的百分位加权（0–100，仅作相对比较，不是收益预测）：60日动量 30% + 相对强弱 RS60 20% + 趋势 15% + 低波动 15% + 夏普60 20%。趋势 = 收盘 &gt; MA20、MA20 &gt; MA60、MA20 较 10 日前抬升；波动/夏普按 250 交易日年化（无风险 2%）；量比 = 近 5 日均量 ÷ 前 20 日均量；RS 与 Beta 相对沪深300；回撤为负值；风险贡献按近 60 日收益协方差；不含基本面因子。MACD(12,26,9) 柱 = 2×(DIF−DEA)，由负转正偏多、由正转负偏空；RSI(14) &gt;70 偏热、&lt;30 偏冷；ADX(14) &gt;25 趋势较强、&lt;20 多为震荡。" />
+                    </StackPanel>
+                </Border>
+                <Border Classes="TabPane" x:Name="AnalysisPane_risk" Tag="risk" IsVisible="False">
                     <StackPanel Spacing="10">
                         <Grid ColumnDefinitions="Auto,*">
                             <TextBlock Classes="CardTitle" Text="风险指标" />
@@ -606,23 +842,28 @@
                                        Text="{Binding RiskCaption}"
                                        TextTrimming="CharacterEllipsis" />
                         </Grid>
+                        <StackPanel Spacing="3">
+                            <controls:HelpNote Text="区间收益 / 年化收益：看当前持仓在这段窗口里赚 / 亏多少；年化只是按 250 个交易日折算，方便横向比较，不代表未来每年都有这么多。" />
+                            <controls:HelpNote Text="年化波动 / 最大回撤：波动是每日涨跌的起伏程度（越大净值越颠）；最大回撤是从阶段高点跌到谷底的最大浮亏——越大，持有压力和需要的止损幅度越大。" />
+                            <controls:HelpNote Text="夏普比率 = (年化收益 − 2% 无风险利率) ÷ 年化波动：越高说明每承担一单位波动争取到的回报越多，负值代表跑输无风险利率。Beta 是相对沪深300 的弹性（1 = 同步，&gt;1 波动更大）；相关性越高，分散效果越弱。" />
+                        </StackPanel>
                         <ItemsControl ItemsSource="{Binding RiskItems}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <WrapPanel />
+                                    <UniformGrid x:Name="RiskStatsPanel" Columns="3" />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:StatItem">
-                                    <Border Margin="0,0,10,8"
+                                    <Border Margin="0,0,8,8"
                                             Padding="12,8"
-                                            MinWidth="158"
                                             Background="{DynamicResource BrushPanelSoft}"
                                             CornerRadius="10">
                                         <StackPanel Spacing="3">
                                             <TextBlock FontSize="10.5"
                                                        Foreground="{DynamicResource BrushTextMuted}"
-                                                       Text="{Binding Label}" />
+                                                       Text="{Binding Label}"
+                                                       TextWrapping="Wrap" />
                                             <TextBlock FontFamily="{DynamicResource FontNumber}"
                                                        FontSize="17"
                                                        FontWeight="SemiBold"
@@ -630,7 +871,8 @@
                                                        Text="{Binding Value}" />
                                             <TextBlock FontSize="9.5"
                                                        Foreground="{DynamicResource BrushTextMuted}"
-                                                       Text="{Binding Sub}" />
+                                                       Text="{Binding Sub}"
+                                                       TextWrapping="Wrap" />
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>
@@ -639,7 +881,7 @@
                     </StackPanel>
                 </Border>
                                 <!--  盘口五档  -->
-                <Border Classes="Card">
+                <Border Classes="TabPane" x:Name="AnalysisPane_book" Tag="book" IsVisible="False">
                     <StackPanel Spacing="9">
                         <Grid ColumnDefinitions="Auto,*,Auto">
                             <TextBlock Classes="CardTitle" Text="盘口五档" />
@@ -654,7 +896,7 @@
                         <ItemsControl ItemsSource="{Binding OrderBook}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:BookRow">
-                                    <Grid ColumnDefinitions="52,110,*,110" Margin="0,1">
+                                    <Grid ColumnDefinitions="44,86,*,82" Margin="0,1">
                                         <TextBlock FontSize="11"
                                                    Foreground="{DynamicResource BrushTextMuted}"
                                                    Text="{Binding Label}" />
@@ -663,10 +905,10 @@
                                                    FontSize="12"
                                                    Foreground="{Binding Tone}"
                                                    Text="{Binding PriceText}" />
-                                        <Border Grid.Column="2"
-                                                Width="120"
-                                                Height="12"
-                                                Margin="8,0"
+                                            <Border Grid.Column="2"
+                                                    Width="84"
+                                                    Height="12"
+                                                    Margin="6,0"
                                                 HorizontalAlignment="Left"
                                                 Background="{DynamicResource BrushPanelSoft}"
                                                 CornerRadius="3">
@@ -689,7 +931,7 @@
                         <ItemsControl ItemsSource="{Binding BookStats}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <UniformGrid Columns="4" />
+                                    <UniformGrid x:Name="BookStatsPanel" Columns="4" />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
@@ -715,248 +957,22 @@
                     </StackPanel>
                 </Border>
 
-                <!--  相关文章 / 热点  -->
-                                <!--  ====================  研究与 AI 对话（左文章 / 右聊天） ====================  -->
-                                <!--  ====================  涨停 / 异动推演  ====================  -->
-                <Border Classes="Card">
-                    <StackPanel Spacing="9">
-                        <Grid ColumnDefinitions="Auto,*,Auto">
-                            <TextBlock Classes="CardTitle" Text="{Binding LimitUpTitle}" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1"
-                                       Margin="10,0,0,0"
-                                       VerticalAlignment="Center"
-                                       FontSize="10.5"
-                                       Foreground="{DynamicResource BrushTextMuted}"
-                                       Text="{Binding LimitUpSummary}"
-                                       TextTrimming="CharacterEllipsis" />
-                        </Grid>
-                        <TextBlock FontSize="10.5"
-                                   Foreground="{DynamicResource BrushTextMuted}"
-                                   Text="{Binding LimitUpRule}"
-                                   TextWrapping="Wrap" />
-                        <Grid ColumnDefinitions="60,90,110,110,*">
-                            <TextBlock FontSize="10" Foreground="{DynamicResource BrushTextMuted}" Text="第 N 日" />
-                            <TextBlock Grid.Column="1" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" Text="日期" />
-                            <TextBlock Grid.Column="2" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" Text="涨停价" />
-                            <TextBlock Grid.Column="3" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" Text="当日" />
-                            <TextBlock Grid.Column="4" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" Text="累计" />
-                        </Grid>
-                        <ItemsControl ItemsSource="{Binding LimitUpRows}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <WrapPanel />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:LimitUpRow">
-                                    <Border Margin="0,0,8,6" Padding="10,6"
-                                            Background="{DynamicResource BrushPanelSoft}"
-                                            CornerRadius="8" Width="176">
-                                        <StackPanel Spacing="2">
-                                            <TextBlock FontSize="9.5"
-                                                       Foreground="{DynamicResource BrushTextMuted}"
-                                                       Text="{Binding DateText}" />
-                                            <TextBlock FontSize="12.5"
-                                                       FontFamily="{DynamicResource FontNumber}"
-                                                       Foreground="{DynamicResource BrushText}"
-                                                       Text="{Binding PriceText}" />
-                                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <TextBlock FontSize="9.5"
-                                                           Foreground="{DynamicResource BrushTextMuted}"
-                                                           Text="{Binding DayText}" />
-                                                <TextBlock FontSize="9.5"
-                                                           Foreground="{DynamicResource BrushTextMuted}"
-                                                           Text="{Binding TotalText}" />
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </Border>
-
-<Border Classes="Card">
-                    <Grid ColumnDefinitions="1.05*,18,1*">
-
-                        <!--  左：相关文章 / 热点  -->
-                        <StackPanel Spacing="8">
-                            <Grid ColumnDefinitions="Auto,*,Auto">
-                                <TextBlock Classes="CardTitle" Text="相关文章 · 热点" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1"
-                                           Margin="10,0,0,0"
-                                           VerticalAlignment="Center"
-                                           FontSize="10.5"
-                                           Foreground="{DynamicResource BrushTextMuted}"
-                                           Text="{Binding NewsStatus}"
-                                           TextTrimming="CharacterEllipsis" />
-                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
-                                    <Button Height="26" Padding="10,0" Classes="Ghost" FontSize="11"
-                                            Command="{Binding SelectAllNewsCommand}"
-                                            Content="{Binding SelectAllNewsText}"
-                                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                                            ToolTip.Tip="勾选的文章会作为 AI 的参考背景" />
-                                    <Button Height="26" Padding="10,0" Classes="Ghost" FontSize="11"
-                                            Command="{Binding RefreshNewsCommand}" Content="刷新"
-                                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
-                                </StackPanel>
-                            </Grid>
-
-                            <ScrollViewer MaxHeight="372"
-                                          VerticalScrollBarVisibility="Auto"
-                                          PointerWheelChanged="OnInnerScrollWheel">
-                                <ItemsControl ItemsSource="{Binding NewsList}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="vm:NewsRow">
-                                            <Border Margin="0,0,0,6" Padding="9,7"
-                                                    Background="{DynamicResource BrushPanelSoft}"
-                                                    CornerRadius="9">
-                                                <Grid ColumnDefinitions="Auto,*,Auto">
-                                                    <CheckBox VerticalAlignment="Top"
-                                                              IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                              ToolTip.Tip="勾选后作为 AI 的参考文章" />
-                                                    <StackPanel Grid.Column="1" Spacing="2" Margin="4,0,8,0">
-                                                        <TextBlock FontSize="12"
-                                                                   Foreground="{DynamicResource BrushText}"
-                                                                   Text="{Binding Title}"
-                                                                   TextWrapping="Wrap" />
-                                                        <TextBlock FontSize="9.5"
-                                                                   Foreground="{DynamicResource BrushTextMuted}"
-                                                                   Text="{Binding Summary}"
-                                                                   TextTrimming="CharacterEllipsis" />
-                                                        <TextBlock FontSize="9.5"
-                                                                   Foreground="{DynamicResource BrushTextMuted}"
-                                                                   Text="{Binding TimeText}" />
-                                                    </StackPanel>
-                                                    <Button Grid.Column="2" Classes="Ghost" FontSize="10.5"
-                                                            Height="24" Padding="8,0" Content="打开"
-                                                            Command="{Binding $parent[ItemsControl].((vm:PortfolioViewModel)DataContext).OpenNewsCommand}"
-                                                            CommandParameter="{Binding}" />
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
-                        </StackPanel>
-
-                        <!--  右：AI 对话（多轮 + 历史）  -->
-                        <StackPanel Grid.Column="2" Spacing="7">
-                            <Grid ColumnDefinitions="Auto,*,Auto">
-                                <TextBlock Classes="CardTitle" Text="AI 对话" VerticalAlignment="Center" />
-                                <ComboBox Grid.Column="1" Height="26" Margin="8,0,0,0" FontSize="11"
-                                          VerticalContentAlignment="Center"
-                                          ItemsSource="{Binding AiProviders}"
-                                          SelectedItem="{Binding SelectedAiProvider, Mode=TwoWay}"
-                                          ToolTip.Tip="切换已配置的第三方 Key / 模型">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate x:DataType="models:AiProviderSetting">
-                                            <TextBlock Text="{Binding Name}" />
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
-                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
-                                    <Button Height="26" Padding="10,0" Classes="Ghost" FontSize="11"
-                                            Command="{Binding NewChatCommand}" Content="新对话"
-                                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
-                                    <Button Height="26" Padding="10,0" Classes="Ghost" FontSize="11"
-                                            Command="{Binding DeleteChatCommand}" Content="删除"
-                                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
-                                </StackPanel>
-                            </Grid>
-
-                            <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock FontSize="10.5"
-                                           Foreground="{DynamicResource BrushTextMuted}"
-                                           Text="{Binding AiStatus}"
-                                           TextTrimming="CharacterEllipsis"
-                                           VerticalAlignment="Center" />
-                                <ComboBox Grid.Column="1" Height="26" Width="190" FontSize="10.5"
-                                          VerticalContentAlignment="Center"
-                                          ItemsSource="{Binding ChatSessions}"
-                                          SelectedItem="{Binding SelectedChatSession, Mode=TwoWay}"
-                                          ToolTip.Tip="历史会话">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate x:DataType="vm:ChatSessionItem">
-                                            <StackPanel Spacing="0">
-                                                <TextBlock Text="{Binding Title}" FontSize="10.5" />
-                                                <TextBlock Text="{Binding Hint}" FontSize="9" Opacity="0.7" />
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
-                            </Grid>
-
-                            <ItemsControl ItemsSource="{Binding AiTasks}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="models:AiTaskTemplate">
-                                        <Button Classes="Chip" Margin="0,0,5,4" Height="24" Padding="10,0" FontSize="10.5"
-                                                Command="{Binding $parent[ItemsControl].((vm:PortfolioViewModel)DataContext).RunAiTaskCommand}"
-                                                CommandParameter="{Binding}"
-                                                Content="{Binding Title}"
-                                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                                                ToolTip.Tip="{Binding Hint}" />
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-
-                            <ScrollViewer Height="250"
-                                          VerticalScrollBarVisibility="Auto"
-                                          PointerWheelChanged="OnInnerScrollWheel">
-                                <ItemsControl ItemsSource="{Binding ChatMessages}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="vm:ChatBubble">
-                                            <Border Margin="0,0,0,6" Padding="9,7" CornerRadius="9"
-                                                    Background="{DynamicResource BrushPanelSoft}"
-                                                    Classes.userBubble="{Binding IsUser}">
-                                                <StackPanel Spacing="3" MaxWidth="420">
-                                                    <TextBlock FontSize="9.5"
-                                                               Foreground="{DynamicResource BrushTextMuted}"
-                                                               Text="{Binding TimeText}" />
-                                                    <SelectableTextBlock FontSize="11.5"
-                                                                         LineHeight="18"
-                                                                         Foreground="{DynamicResource BrushTextSecondary}"
-                                                                         Text="{Binding Text}"
-                                                                         TextWrapping="Wrap" />
-                                                </StackPanel>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
-
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                <TextBox Height="30" FontSize="11.5"
-                                         Watermark="问我任意问题，例如：茅台还能拿吗？我的仓位是不是太重？"
-                                         Text="{Binding ChatInput, Mode=TwoWay}"
-                                         AcceptsReturn="False" />
-                                <Button Grid.Column="1" Height="30" Padding="14,0" Classes="Primary" FontSize="11.5"
-                                        Command="{Binding SendChatCommand}" Content="发送"
-                                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
-                            </Grid>
-                        </StackPanel>
-                    </Grid>
-                </Border>
-
-                <!--  ====================  今日大盘热门板块  ====================  -->
+                                <!--  ====================  相关文章 · 热点 ====================  -->
                                 <!--  ====================  今日热门板块 + 涨停梯队  ====================  -->
-                <Border Classes="Card">
+                <Border Classes="TabPane" x:Name="AnalysisPane_sector" Tag="sector" IsVisible="False">
                     <StackPanel Spacing="10">
                         <Grid ColumnDefinitions="Auto,*,Auto">
                             <TextBlock Classes="CardTitle" Text="今日热门板块" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1"
-                                       Margin="10,0,0,0"
-                                       VerticalAlignment="Center"
-                                       FontSize="10.5"
-                                       Foreground="{DynamicResource BrushTextMuted}"
-                                       Text="{Binding SectorStatus}"
-                                       TextTrimming="CharacterEllipsis" />
-                            <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" FontSize="10.5" Foreground="{DynamicResource BrushTextMuted}" Text="{Binding StockSectorText}" TextTrimming="CharacterEllipsis" />
+                            <StackPanel x:Name="SectorSummaryHost" Grid.Column="1" Orientation="Horizontal" Spacing="12" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock FontSize="10.5"
+                                           Foreground="{DynamicResource BrushTextSecondary}"
+                                           Text="{Binding StockSectorText}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock FontSize="10.5"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           Text="{Binding SectorStatus}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
                                 <Button Height="26" Padding="10,0" Classes="Ghost" FontSize="11" Content="涨幅"
                                         Command="{Binding SetSectorSortCommand}" CommandParameter="up"
@@ -972,27 +988,6 @@
                                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
                             </StackPanel>
                         </Grid>
-
-                        <!--  同花顺式：前三名大字  -->
-                        <ItemsControl ItemsSource="{Binding TopSectors}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <UniformGrid Columns="3" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:SectorRow">
-                                    <StackPanel Spacing="2" Margin="0,0,0,4">
-                                        <TextBlock FontSize="12.5" Foreground="{DynamicResource BrushText}"
-                                                   Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock FontSize="19" FontWeight="SemiBold"
-                                                   FontFamily="{DynamicResource FontNumber}"
-                                                   Foreground="{Binding Tone}"
-                                                   Text="{Binding ChangeText}" />
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
 
                         <!--  板块热力磁贴：越强的涨幅底色越实  -->
                         <ItemsControl ItemsSource="{Binding Sectors}">
@@ -1022,76 +1017,150 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-
-                        <!--  涨停梯队（同花顺式：按连板高度分层，角标标一字 / 断板 / 回封）  -->
-                        <Border Height="1" Background="{DynamicResource BrushBorderSoft}" />
-                        <Grid ColumnDefinitions="Auto,*,Auto">
-                            <TextBlock FontSize="11.5" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource BrushText}"
-                                       Text="涨停梯队"
-                                       VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1" Margin="10,0,0,0"
-                                       VerticalAlignment="Center"
-                                       FontSize="10.5"
-                                       Foreground="{DynamicResource BrushTextMuted}"
-                                       Text="{Binding LadderStatus}" />
-                        </Grid>
-
-                        <ItemsControl ItemsSource="{Binding Ladders}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:LadderRow">
-                                    <Grid ColumnDefinitions="64,*" Margin="0,0,0,7">
-                                        <StackPanel Spacing="1" VerticalAlignment="Top" Margin="0,3,0,0">
-                                            <TextBlock FontSize="11"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource BrushText}"
-                                                       Text="{Binding Title}" />
-                                            <TextBlock FontSize="9.5"
-                                                       Foreground="{DynamicResource BrushTextMuted}"
-                                                       Text="{Binding CountText}" />
-                                        </StackPanel>
-                                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Stocks}">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <WrapPanel />
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate x:DataType="vm:LadderStockRow">
-                                                    <Border Margin="0,0,6,5"
-                                                            Padding="8,3"
-                                                            Background="{DynamicResource BrushPanelSoft}"
-                                                            CornerRadius="7"
-                                                            ToolTip.Tip="{Binding Tip}">
-                                                        <StackPanel Orientation="Horizontal" Spacing="5">
-                                                            <TextBlock FontSize="11"
-                                                                       Foreground="{DynamicResource BrushText}"
-                                                                       Text="{Binding Name}" />
-                                                            <Border IsVisible="{Binding HasBadge}"
-                                                                    Padding="4,0"
-                                                                    Background="{Binding BadgeTone}"
-                                                                    CornerRadius="4"
-                                                                    VerticalAlignment="Center">
-                                                                <TextBlock FontSize="9"
-                                                                           Foreground="White"
-                                                                           Text="{Binding Badge}" />
-                                                            </Border>
-                                                        </StackPanel>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </Grid>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
                     </StackPanel>
                 </Border>
 
-<Border Classes="Card">
-                    <StackPanel Spacing="10">
-                        <Grid ColumnDefinitions="*,Auto">
+                                <!--  ====================  异动空间（过去30日 → 未来10日）  ====================  -->
+                <Border Classes="TabPane" x:Name="AnalysisPane_space" Tag="space" IsVisible="False">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <TextBlock Classes="CardTitle" Text="{Binding LimitUpTitle}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="10.5"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       Text="{Binding LimitUpRule}" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                        <controls:HelpNote Text="异动空间：用过去30个交易日真实收盘滚算未来 T+1..T+10 的10日/30日累计涨幅异动价。T+日 = 第几个交易日；异动价 = 当日先触发的约束价；可涨点数 = 该日异动价 − 现价（空间% = 点数 ÷ 现价）；「最大绕异动点数」取这10天的最大值，越大说明离触发监管线越远、可腾挪空间越大，不是涨跌预测。" />
+
+                        <!--  最大绕异动点数：高亮结论  -->
+                        <Border Padding="12,9" CornerRadius="10"
+                                Background="{DynamicResource BrushPanelSoft}"
+                                BorderBrush="{Binding LimitUpHeadlineTone}"
+                                BorderThickness="1,0,0,0">
                             <StackPanel Spacing="3">
+                                <TextBlock FontSize="15" FontWeight="SemiBold"
+                                           FontFamily="{DynamicResource FontNumber}"
+                                           Foreground="{Binding LimitUpHeadlineTone}"
+                                           Text="{Binding LimitUpHeadline}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock FontSize="10.5"
+                                           Foreground="{DynamicResource BrushTextSecondary}"
+                                           Text="{Binding LimitUpSummary}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <!--  表头：T+日 / 异动价 / 可涨点数 / 空间 / 约束  -->
+                        <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*" ColumnSpacing="8" Margin="2,2,2,0">
+                            <TextBlock FontSize="10" Foreground="{DynamicResource BrushTextMuted}" Text="T+日" />
+                            <TextBlock Grid.Column="1" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" Text="异动价" />
+                            <TextBlock Grid.Column="2" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" Text="可涨点数" />
+                            <TextBlock Grid.Column="3" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" Text="空间%" />
+                            <TextBlock Grid.Column="4" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Right" Text="约束" />
+                        </Grid>
+
+                        <ItemsControl ItemsSource="{Binding AbnormalRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:AbnormalRowVm">
+                                    <Border Padding="4,3" CornerRadius="6" Background="{Binding RowBackground}">
+                                        <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*" ColumnSpacing="8">
+                                            <TextBlock FontSize="11"
+                                                       Foreground="{DynamicResource BrushTextSecondary}"
+                                                       Text="{Binding DayText}" />
+                                            <TextBlock Grid.Column="1" HorizontalAlignment="Right" FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       FontFamily="{DynamicResource FontNumber}"
+                                                       Foreground="{Binding Tone}"
+                                                       Text="{Binding RulePriceText}" />
+                                            <TextBlock Grid.Column="2" HorizontalAlignment="Right" FontSize="11"
+                                                       FontFamily="{DynamicResource FontNumber}"
+                                                       Foreground="{Binding Tone}"
+                                                       Text="{Binding SpacePointsText}" />
+                                            <TextBlock Grid.Column="3" HorizontalAlignment="Right" FontSize="11"
+                                                       FontFamily="{DynamicResource FontNumber}"
+                                                       Foreground="{DynamicResource BrushTextSecondary}"
+                                                       Text="{Binding SpacePercentText}" />
+                                            <TextBlock Grid.Column="4" HorizontalAlignment="Right" FontSize="10"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
+                                                       Text="{Binding RuleText}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding RuleText}" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock FontSize="10"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="口径：取最近 30 个交易日真实收盘，逐日滚动计算 T+1..T+10 的 10 日 / 30 日累计涨幅约束价（主板 +100%/+200%，创业板、科创板 +150%/+300%），取先触发者；可涨点数 = 该日异动价 − 当前价，最大绕异动点数取 10 日内的最大值。此表不预测未来涨跌，忽略指数偏离值。"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+<Border Classes="TabPane" x:Name="AnalysisPane_research" Tag="research" IsVisible="False">
+                    <Grid x:Name="ResearchGrid" ColumnDefinitions="*">
+
+                        <!--  左：相关文章 / 热点  -->
+                        <StackPanel x:Name="ResearchLeft" Grid.Column="0" Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                <TextBlock Classes="CardTitle" Text="相关文章 · 热点" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1"
+                                           Margin="10,0,0,0"
+                                           VerticalAlignment="Center"
+                                           FontSize="10.5"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           Text="{Binding NewsStatus}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                                    <Button Height="26" Padding="10,0" Classes="Ghost" FontSize="11"
+                                            Command="{Binding RefreshNewsCommand}" Content="刷新"
+                                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+
+                            <ScrollViewer MaxHeight="372"
+                                          VerticalScrollBarVisibility="Auto"
+                                          PointerWheelChanged="OnInnerScrollWheel">
+                                <ItemsControl ItemsSource="{Binding NewsList}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:NewsRow">
+                                            <Border Margin="0,0,0,6" Padding="9,7"
+                                                    Background="{DynamicResource BrushPanelSoft}"
+                                                    CornerRadius="9">
+                                                <Grid ColumnDefinitions="*,Auto">
+                                                    <StackPanel Spacing="2" Margin="0,0,8,0">
+                                                        <TextBlock FontSize="12"
+                                                                   Foreground="{DynamicResource BrushText}"
+                                                                   Text="{Binding Title}"
+                                                                   TextWrapping="Wrap" />
+                                                        <TextBlock FontSize="9.5"
+                                                                   Foreground="{DynamicResource BrushTextMuted}"
+                                                                   Text="{Binding Summary}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock FontSize="9.5"
+                                                                   Foreground="{DynamicResource BrushTextMuted}"
+                                                                   Text="{Binding TimeText}" />
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Classes="Ghost" FontSize="10.5"
+                                                            Height="24" Padding="8,0" Content="打开"
+                                                            Command="{Binding $parent[ItemsControl].((vm:PortfolioViewModel)DataContext).OpenNewsCommand}"
+                                                            CommandParameter="{Binding}" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+
+
+                    </Grid>
+                </Border>
+
+                <!--  ====================  今日大盘热门板块  ====================  -->
+                                <Border Classes="TabPane" x:Name="AnalysisPane_detail" Tag="detail" IsVisible="False">
+                    <StackPanel Spacing="10">
+                        <Grid x:Name="DetailHeaderGrid" ColumnDefinitions="*,Auto">
+                            <StackPanel x:Name="DetailHeaderLeft" Spacing="3">
                                 <StackPanel Orientation="Horizontal" Spacing="10">
                                     <TextBlock Classes="CardTitle" Text="{Binding DetailTitle}" />
                                     <Border VerticalAlignment="Center"
@@ -1105,7 +1174,10 @@
                                 </StackPanel>
                                 <TextBlock Classes="FieldHint" Text="{Binding DetailSubtitle}" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                            <WrapPanel x:Name="DetailActions"
+                                       Grid.Column="1"
+                                       Orientation="Horizontal"
+                                       ItemSpacing="6">
                                 <Button Height="28" Padding="9,0" Classes="Ghost" FontSize="11"
                                         Click="OnPrevBarClick" Content="◀ 前一日" ToolTip.Tip="往更早一根 K 线"
                                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
@@ -1130,12 +1202,12 @@
                                 <Button Classes="Ghost"
                                         Command="{Binding RefreshDetailCommand}"
                                         Content="刷新详情" />
-                            </StackPanel>
+                            </WrapPanel>
                         </Grid>
 
                         <!--  区间与均线  -->
-                        <Grid ColumnDefinitions="Auto,*,Auto">
-                            <ItemsControl ItemsSource="{Binding RangeOptions}">
+                        <Grid x:Name="DetailFilterGrid" ColumnDefinitions="Auto,*,Auto">
+                            <ItemsControl x:Name="DetailRangeControl" ItemsSource="{Binding RangeOptions}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <StackPanel Orientation="Horizontal" Spacing="6" />
@@ -1152,7 +1224,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                            <StackPanel x:Name="DetailMaHost" Grid.Column="2" Orientation="Horizontal" Spacing="6">
                                 <TextBlock VerticalAlignment="Center"
                                            FontSize="10.5"
                                            Foreground="{DynamicResource BrushTextMuted}"
@@ -1176,6 +1248,10 @@
                             </StackPanel>
                         </Grid>
 
+                        <StackPanel Spacing="3">
+                            <controls:HelpNote Text="均线 MA5 / 10 / 20 / 60：数字是周期。MA5 更贴近现价、反应快；MA60 更平滑、代表中期趋势。价格站上均线偏强、跌破偏弱；短均线上穿长均线常被视为趋势转强。点击只切换图上的叠加线，不改变持仓或回测。" />
+                            <controls:HelpNote Text="成交量 / 主力资金：成交量柱越高说明当日越活跃；主力净流入是超大单、大单的净买额（红为净流入、绿为净流出），20 日累计正值越大代表资金关注度越高——只作辅助参考。" />
+                        </StackPanel>
                         <ItemsControl ItemsSource="{Binding FlowStats}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -1215,6 +1291,9 @@
                         <TextBlock Classes="FieldHint" Text="{Binding DetailStatusText}" TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
 
                 <TextBlock Margin="4,2,4,0"
                            FontSize="10.5"
@@ -1227,7 +1306,8 @@
         <Border Grid.ColumnSpan="2"
                 Background="#8C000000"
                 IsVisible="{Binding IsLayoutOpen}">
-            <Border Width="380"
+            <Border x:Name="LayoutEditorPanel"
+                    Width="380"
                     Margin="0,0,16,16"
                     Padding="18,16"
                     HorizontalAlignment="Right"
@@ -1295,5 +1375,26 @@
                     </ScrollViewer>
                 </DockPanel>
             </Border>
-        </Border>    </Grid>
+        </Border>
+
+        <!--  手机悬浮「记持仓」：打开左侧编辑面板  -->
+        <Button x:Name="MobileAddButton"
+                Grid.ColumnSpan="2"
+                Grid.Row="1"
+                Width="52"
+                Height="52"
+                Margin="0,0,18,22"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                IsVisible="False"
+                CornerRadius="26"
+                Background="{DynamicResource BrushAccent}"
+                Foreground="White"
+                FontSize="26"
+                Content="＋"
+                Click="OnMobileAddClick"
+                ToolTip.Tip="记一笔持仓"
+                ZIndex="30" />
+
+    </Grid>
 </UserControl>

@@ -6,6 +6,8 @@
 //  UpdateAuthor：    DeepSeek
 // ********************************************
 
+using StockLab.Core.Models;
+
 namespace StockLab.Core.Data;
 
 /// <summary>
@@ -19,10 +21,14 @@ public class MarketDataService
     private readonly Dictionary<string, MarketLoadResult> _cache = new();
     private readonly object _gate = new();
 
-    public MarketDataService(IEnumerable<DataProviderInfo>? providers = null)
+    public MarketDataService(IEnumerable<DataProviderInfo>? providers = null, Storage.BarCache? barCache = null)
     {
         _providers = providers?.ToArray() ?? DataProviderRegistry.All;
+        Cache = barCache;
     }
+
+    /// <summary>本地日线缓存（可在设置目录确定后补挂）。</summary>
+    public Storage.BarCache? Cache { get; set; }
 
     /// <summary>当前可用的数据平台（含离线源）。</summary>
     public IReadOnlyList<DataProviderInfo> Providers => _providers;
@@ -58,7 +64,45 @@ public class MarketDataService
             }
         }
 
-        var result = await LoadCoreAsync(symbol, from, to, mode, providerId, cancellationToken).ConfigureAwait(false);
+        MarketLoadResult result;
+        try
+        {
+            result = await LoadCoreAsync(symbol, from, to, mode, providerId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (mode != DataSourceMode.Offline && Cache is { Enabled: true })
+        {
+            // 联网失败 → 用本地缓存兜底，界面仍能出图
+            var cached = Cache!.Load(symbol.TencentId);
+            if (cached.Count < 2)
+            {
+                throw;
+            }
+
+            var cachedSeries = new BarSeries
+            {
+                Symbol = symbol.TencentId,
+                Name = symbol.Code,
+                Bars = cached,
+            };
+
+            result = new MarketLoadResult
+            {
+                Series = cachedSeries,
+                SourceName = "本地缓存",
+                IsDemo = false,
+                FallbackReason = $"联网失败，已用本地缓存（截至 {cached[^1].Date:yyyy-MM-dd}）：{ex.Message}",
+            };
+        }
+
+        // 成功拿到在线数据 → 落库（幂等）；离线演示数据不写
+        if (Cache is { Enabled: true } && !result.IsDemo && result.Series.Bars.Count > 1)
+        {
+            Cache.Save(symbol.TencentId, result.Series.Bars);
+        }
 
         lock (_gate)
         {

@@ -10,6 +10,7 @@ using System;
 using System.IO;
 using Avalonia;
 using Serilog;
+using StockLab.Core.Updates;
 using StockLab.UI;
 using StockLab.UI.Common;
 
@@ -24,6 +25,7 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        StartupTrace.Start();
         ConfigureLogging();
 
         // 单实例：已经在跑就不再开第二个进程，只把前一个唤醒到前台
@@ -32,6 +34,19 @@ internal static class Program
         {
             Log.Information("检测到已有实例，已发送唤醒信号并退出");
             return;
+        }
+
+        // GitHub Releases 更新服务仅在桌面进程创建；安卓 / Web 不注册，设置页自动隐藏更新卡片。
+        try
+        {
+            AppUpdates.Current = GitHubReleasesUpdater.CreateForCurrentInstall();
+            Log.Information("更新服务已启用：当前 {Version}，安装目录 {InstallRoot}，自动替换={CanInstall}",
+                AppUpdates.Current.CurrentVersion, AppUpdates.Current.InstallRoot, AppUpdates.Current.CanInstallInPlace);
+        }
+        catch (Exception ex)
+        {
+            AppUpdates.Current = null;
+            Log.Warning(ex, "初始化 GitHub Releases 更新服务失败");
         }
 
         try

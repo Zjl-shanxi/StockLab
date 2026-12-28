@@ -55,6 +55,25 @@ public static class SettingsLocator
             return new SettingsLocation { Directory = null, Note = "无法确定程序目录，配置仅在本次运行内生效" };
         }
 
+        // 移动端/浏览器：程序目录不可写，退到系统给应用的私有目录（Android 上是 /data/user/0/<pkg>/files）
+        if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsBrowser())
+        {
+            var personal = Environment.GetFolderPath(Environment.SpecialFolder.Personal);
+            if (!string.IsNullOrWhiteSpace(personal))
+            {
+                var mobileFolder = Path.Combine(personal, FolderName);
+                if (CanWrite(mobileFolder))
+                {
+                    return new SettingsLocation
+                    {
+                        Directory = mobileFolder,
+                        MirrorDirectory = null,
+                        Note = "移动端配置目录：" + mobileFolder,
+                    };
+                }
+            }
+        }
+
         var debugFolder = Path.Combine(basePath, FolderName);
         var durableFolder = TryFindProjectRootFolder(basePath) ?? debugFolder;
 

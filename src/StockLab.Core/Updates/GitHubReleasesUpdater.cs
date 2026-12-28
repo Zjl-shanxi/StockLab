@@ -1,0 +1,909 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace StockLab.Core.Updates;
+
+/// <summary>
+/// 不依赖自建服务器的 GitHub Releases 更新器。
+/// 热路径只使用 Release 资产里的 latest.json 与固定 ``releases/latest/download`` 路径，
+/// 不调用 GitHub API，因此不消耗 API 限额；下载后必须通过 latest.json 中的 SHA-256 校验。
+/// 自动安装仅支持 Windows 绿色版目录（不适用于 bin\Debug、只读目录、安装器和安卓）。
+/// </summary>
+public sealed class GitHubReleasesUpdater : IDisposable
+{
+    public const string DefaultOwner = "Zjl-shanxi";
+
+    public const string DefaultRepository = "StockLab";
+
+    public const string DefaultExecutableName = "JaSeq 持仓统筹.exe";
+
+    /// <summary>测试或镜像用：覆盖 latest.json 地址的环境变量；正式用户不需要设置。</summary>
+    public const string ManifestUrlEnvironmentVariable = "STOCKLAB_UPDATE_MANIFEST_URL";
+
+    private const int MaxManifestBytes = 512 * 1024;
+
+    private const long MaxExtractedBytes = 2L * 1024 * 1024 * 1024;
+
+    private const int MaxArchiveEntries = 5000;
+
+    private static readonly Regex TagPattern = new(@"^v[0-9]+\.[0-9]+\.[0-9]+$", RegexOptions.CultureInvariant);
+
+    private static readonly Regex Sha256Pattern = new(@"^[0-9a-fA-F]{64}$", RegexOptions.CultureInvariant);
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    private static readonly Lazy<string> UpdateScript = new(LoadUpdateScript, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private readonly HttpClient _http;
+
+    private readonly bool _ownsHttp;
+
+    private readonly UpdateVersion _currentVersion;
+
+    private readonly string _installRoot;
+
+    private readonly string _updatesRoot;
+
+    private readonly string _executableName;
+
+    private readonly string _assetKey;
+
+    private readonly Uri _manifestUri;
+
+    private readonly string _releasesPageUrl;
+
+    private readonly bool _canInstallInPlace;
+
+    private readonly string _installBlockedReason;
+
+    /// <param name="currentVersion">当前版本（1.2.3）。</param>
+    /// <param name="installRoot">程序所在目录（绿色版根目录）。</param>
+    /// <param name="updatesRoot">更新缓存目录，必须与程序目录同卷且在程序目录之外。</param>
+    /// <param name="executableName">包内 / 当前程序目录内启动用 exe 文件名。</param>
+    /// <param name="owner">GitHub 仓库所有者。</param>
+    /// <param name="repository">GitHub 仓库名。</param>
+    /// <param name="manifestUri">测试 / 镜像覆盖的 latest.json 地址。</param>
+    /// <param name="httpClient">可注入的 HttpClient（单测用）；拥有者负责释放。</param>
+    public GitHubReleasesUpdater(
+        UpdateVersion currentVersion,
+        string installRoot,
+        string updatesRoot,
+        string executableName = DefaultExecutableName,
+        string owner = DefaultOwner,
+        string repository = DefaultRepository,
+        Uri? manifestUri = null,
+        HttpClient? httpClient = null)
+    {
+        if (string.IsNullOrWhiteSpace(owner) || string.IsNullOrWhiteSpace(repository))
+        {
+            throw new ArgumentException("GitHub 仓库 owner / repository 不能为空");
+        }
+
+        if (string.IsNullOrWhiteSpace(executableName) ||
+            executableName != Path.GetFileName(executableName) ||
+            executableName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            throw new ArgumentException("可执行文件名不合法", nameof(executableName));
+        }
+
+        _currentVersion = currentVersion;
+        _installRoot = NormalizeDirectory(installRoot);
+        _updatesRoot = NormalizeDirectory(updatesRoot);
+        _executableName = executableName;
+        _assetKey = CurrentAssetKey();
+        _releasesPageUrl = $"https://github.com/{owner}/{repository}/releases";
+        _manifestUri = manifestUri ?? new Uri($"https://github.com/{owner}/{repository}/releases/latest/download/latest.json");
+        _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+        _ownsHttp = httpClient is null;
+        if (_ownsHttp)
+        {
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("StockLab-Updater/" + currentVersion);
+        }
+
+        _canInstallInPlace = CheckCanInstallInPlace(out _installBlockedReason);
+    }
+
+    /// <summary>当前版本号（1.2.3）。</summary>
+    public string CurrentVersion => _currentVersion.ToString();
+
+    /// <summary>GitHub Releases 网页（手动下载入口）。</summary>
+    public string ReleasesPageUrl => _releasesPageUrl;
+
+    /// <summary>当前目录是否可由程序内更新器自动替换。</summary>
+    public bool CanInstallInPlace => _canInstallInPlace;
+
+    /// <summary>不能自动安装时的可读原因。</summary>
+    public string InstallBlockedReason => _installBlockedReason;
+
+    /// <summary>程序所在目录（已去掉末尾分隔符）。</summary>
+    public string InstallRoot => _installRoot;
+
+    /// <summary>下载缓存目录（默认是程序同级的 .stocklab-updates）。</summary>
+    public string UpdatesRoot => _updatesRoot;
+
+    /// <summary>
+    /// 桌面进程启动时构造：版本取入口程序集，缓存目录在程序目录的同级隐藏目录，
+    /// 保证更新暂存与程序目录同卷可用目录重命名原子切换。
+    /// </summary>
+    public static GitHubReleasesUpdater CreateForCurrentInstall()
+    {
+        var installRoot = NormalizeDirectory(AppContext.BaseDirectory);
+        var executableName = DefaultExecutableName;
+        var processPath = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(processPath) &&
+            !Path.GetFileNameWithoutExtension(processPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            executableName = Path.GetFileName(processPath);
+        }
+
+        var version = UpdateVersion.FromAssembly(Assembly.GetEntryAssembly() ?? typeof(GitHubReleasesUpdater).Assembly);
+        var parent = Directory.GetParent(installRoot)?.FullName ?? Path.GetTempPath();
+        var updatesRoot = Path.Combine(parent, ".stocklab-updates");
+
+        Uri? manifestUri = null;
+        var overrideUrl = Environment.GetEnvironmentVariable(ManifestUrlEnvironmentVariable);
+        if (!string.IsNullOrWhiteSpace(overrideUrl) && Uri.TryCreate(overrideUrl.Trim(), UriKind.Absolute, out var parsed))
+        {
+            manifestUri = parsed;
+        }
+
+        return new GitHubReleasesUpdater(version, installRoot, updatesRoot, executableName, manifestUri: manifestUri);
+    }
+
+    /// <summary>
+    /// 获取 latest.json 并比较版本。不抛网络异常：失败时返回 Success=false 与中文原因。
+    /// 每次手动检查都是重新读取最新的 Release 清单，不使用上次结果。
+    /// </summary>
+    public async Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken cancellationToken = default)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, _manifestUri);
+            request.Headers.UserAgent.ParseAdd("StockLab-Updater/" + _currentVersion);
+            request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
+
+            using var response = await _http
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return UpdateCheckResult.Failure(DescribeManifestHttpFailure(response.StatusCode));
+            }
+
+            var json = await ReadLimitedStringAsync(response.Content, MaxManifestBytes, token).ConfigureAwait(false);
+            if (json is null)
+            {
+                return UpdateCheckResult.Failure("发布清单异常：文件过大。");
+            }
+
+            if (!TryParseManifest(json, out var manifest, out var parseError) || manifest is null)
+            {
+                return UpdateCheckResult.Failure(parseError);
+            }
+
+            if (!UpdateVersion.TryParse(manifest.Version, out var latest))
+            {
+                return UpdateCheckResult.Failure("发布清单版本号不合法：" + manifest.Version);
+            }
+
+            if (latest <= _currentVersion)
+            {
+                return UpdateCheckResult.Current(latest == _currentVersion
+                    ? $"当前已是最新版本 v{_currentVersion}。"
+                    : $"当前版本 v{_currentVersion} 已高于最新发布 v{latest}。");
+            }
+
+            if (!TryCreateUpdateInfo(manifest, latest, out var info, out var infoError) || info is null)
+            {
+                return UpdateCheckResult.Failure(infoError);
+            }
+
+            return UpdateCheckResult.Available($"发现新版本 v{latest}（当前 v{_currentVersion}）。", info);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return UpdateCheckResult.Failure("连接 GitHub 发布服务超时，请检查网络或代理后重试。");
+        }
+        catch (HttpRequestException ex)
+        {
+            return UpdateCheckResult.Failure("无法连接 GitHub 发布服务：" + Shorten(ex.Message));
+        }
+        catch (Exception ex)
+        {
+            return UpdateCheckResult.Failure("检查更新失败：" + Shorten(ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// 下载、校验 SHA-256、安全解压并准备 latest.json 指向的平台安装包。
+    /// 解压后的目录保持不动直到用户确认更新；任何失败返回 Success=false，不抛异常。
+    /// </summary>
+    public async Task<UpdatePreparationResult> DownloadAndPrepareUpdateAsync(
+        UpdateInfo update,
+        IProgress<UpdateProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (update is null)
+        {
+            return PreparationFailed("没有可安装的更新。");
+        }
+
+        if (!_canInstallInPlace)
+        {
+            return PreparationFailed(_installBlockedReason);
+        }
+
+        if (!IsSafeTag(update.Manifest.Tag))
+        {
+            return PreparationFailed("发布清单的 Git tag 不合法，已拒绝下载。");
+        }
+
+        if (!ValidateAsset(update.Asset, out var downloadUrl, out var assetError))
+        {
+            return PreparationFailed(assetError);
+        }
+
+        var workDir = Path.Combine(_updatesRoot, update.Manifest.Tag);
+        var packagePath = Path.Combine(workDir, "package.zip");
+        var extractDir = Path.Combine(workDir, "package");
+        var scriptPath = Path.Combine(workDir, "apply-update.ps1");
+
+        try
+        {
+            // 同一 tag 重试前清掉上次失败留下的暂存；上一次已成功切换的目录不在这里。
+            if (Directory.Exists(workDir))
+            {
+                Directory.Delete(workDir, recursive: true);
+            }
+
+            Directory.CreateDirectory(workDir);
+
+            progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, 0, update.Asset.Size));
+
+            using (var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl))
+            {
+                request.Headers.UserAgent.ParseAdd("StockLab-Updater/" + _currentVersion);
+                using var response = await _http
+                    .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw new UpdateFailureException(DescribeAssetHttpFailure(response.StatusCode));
+                }
+
+                await using var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                await using (var output = new FileStream(
+                                 packagePath,
+                                 FileMode.CreateNew,
+                                 FileAccess.Write,
+                                 FileShare.None,
+                                 81920,
+                                 FileOptions.Asynchronous | FileOptions.SequentialScan))
+                {
+                    var buffer = new byte[81920];
+                    long received = 0;
+                    var lastPercent = -1;
+                    var lastAt = 0L;
+                    while (true)
+                    {
+                        var read = await input.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+                        if (read <= 0)
+                        {
+                            break;
+                        }
+
+                        received += read;
+                        if (received > update.Asset.Size)
+                        {
+                            throw new UpdateFailureException("安装包大小超过发布清单声明，已停止下载。");
+                        }
+
+                        await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+
+                        var percent = (int)Math.Min(100L, received * 100L / update.Asset.Size);
+                        var now = Environment.TickCount64;
+                        if (percent != lastPercent && (now - lastAt >= 160 || percent == 100))
+                        {
+                            progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, received, update.Asset.Size));
+                            lastPercent = percent;
+                            lastAt = now;
+                        }
+                    }
+
+                    await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+                    progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, received, update.Asset.Size));
+                }
+            }
+
+            var downloadedLength = new FileInfo(packagePath).Length;
+            if (downloadedLength != update.Asset.Size)
+            {
+                throw new UpdateFailureException(
+                    $"安装包大小与发布清单不一致（应为 {update.Asset.Size} 字节，实际 {downloadedLength} 字节）。");
+            }
+
+            progress?.Report(new UpdateProgress(UpdateProgressStage.Verifying, update.Asset.Size, update.Asset.Size));
+
+            byte[] actualHash;
+            await using (var packageStream = new FileStream(
+                             packagePath,
+                             FileMode.Open,
+                             FileAccess.Read,
+                             FileShare.Read,
+                             81920,
+                             FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                actualHash = await SHA256.HashDataAsync(packageStream, cancellationToken).ConfigureAwait(false);
+            }
+
+            byte[] expectedHash;
+            try
+            {
+                expectedHash = Convert.FromHexString(update.Asset.Sha256.Trim());
+            }
+            catch (FormatException)
+            {
+                throw new UpdateFailureException("发布清单中的 SHA-256 不合法。");
+            }
+
+            if (expectedHash.Length != actualHash.Length ||
+                !CryptographicOperations.FixedTimeEquals(expectedHash, actualHash))
+            {
+                throw new UpdateFailureException("安装包校验失败（SHA-256 不一致），已丢弃下载文件。");
+            }
+
+            progress?.Report(new UpdateProgress(UpdateProgressStage.Extracting, update.Asset.Size, update.Asset.Size));
+            Directory.CreateDirectory(extractDir);
+            ValidateArchive(packagePath, extractDir);
+            ZipFile.ExtractToDirectory(packagePath, extractDir, overwriteFiles: false);
+
+            var packageRoot = FindPackageRoot(extractDir, _executableName, out var rootError);
+            if (packageRoot is null)
+            {
+                throw new UpdateFailureException(rootError);
+            }
+
+            await File.WriteAllTextAsync(scriptPath, UpdateScript.Value, new UTF8Encoding(false), cancellationToken)
+                .ConfigureAwait(false);
+            var logFile = Path.Combine(workDir, "apply-update.log");
+
+            // zip 已解压成功，留着只会每次更新多占几十 MB；日志和脚本很小，保留用于排障。
+            TryDeleteFile(packagePath);
+
+            var prepared = new PreparedUpdate
+            {
+                Update = update,
+                InstallRoot = _installRoot,
+                StagingDir = packageRoot,
+                ScriptPath = scriptPath,
+                LogFile = logFile,
+            };
+
+            progress?.Report(new UpdateProgress(UpdateProgressStage.Ready, update.Asset.Size, update.Asset.Size));
+            return new UpdatePreparationResult { Success = true, Prepared = prepared, Message = "更新包已下载并通过 SHA-256 校验。" };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            TryDeleteDirectory(workDir);
+            return PreparationFailed("已取消更新。");
+        }
+        catch (UpdateFailureException ex)
+        {
+            TryDeleteDirectory(workDir);
+            return PreparationFailed(ex.Message);
+        }
+        catch (HttpRequestException ex)
+        {
+            TryDeleteDirectory(workDir);
+            return PreparationFailed("下载更新失败：" + Shorten(ex.Message));
+        }
+        catch (Exception ex)
+        {
+            TryDeleteDirectory(workDir);
+            return PreparationFailed("准备更新失败：" + Shorten(ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// 启动独立的隐藏 PowerShell 更新脚本，由脚本等待当前进程退出后替换程序目录并重启。
+    /// 启动成功后调用方应关闭应用；脚本失败时会把旧版本恢复并重新启动。
+    /// </summary>
+    public async Task<UpdateLaunchResult> LaunchInstallerAsync(PreparedUpdate prepared)
+    {
+        if (!_canInstallInPlace)
+        {
+            return LaunchFailed(_installBlockedReason);
+        }
+
+        if (prepared is null ||
+            !PathsEqual(prepared.InstallRoot, _installRoot) ||
+            !File.Exists(prepared.ScriptPath) ||
+            !File.Exists(Path.Combine(prepared.StagingDir, _executableName)))
+        {
+            return LaunchFailed("更新暂存文件不完整，请重新检查并下载更新。");
+        }
+
+        try
+        {
+            var powershell = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.System),
+                "WindowsPowerShell",
+                "v1.0",
+                "powershell.exe");
+            if (!File.Exists(powershell))
+            {
+                powershell = "powershell.exe";
+            }
+
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = powershell,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                WorkingDirectory = Path.GetDirectoryName(prepared.ScriptPath) ?? _updatesRoot,
+            };
+
+            foreach (var argument in new[]
+                     {
+                         "-NoProfile",
+                         "-NonInteractive",
+                         "-ExecutionPolicy",
+                         "Bypass",
+                         "-File",
+                         prepared.ScriptPath,
+                         "-WaitPid",
+                         Environment.ProcessId.ToString(CultureInfo.InvariantCulture),
+                         "-InstallDir",
+                         _installRoot,
+                         "-StagingDir",
+                         prepared.StagingDir,
+                         "-ExeName",
+                         _executableName,
+                         "-LogFile",
+                         prepared.LogFile,
+                     })
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
+
+            using var process = Process.Start(startInfo);
+            if (process is null)
+            {
+                return LaunchFailed("无法启动更新程序。");
+            }
+
+            // PowerShell 启动 / 参数解析失败会很快退出；留一小段时间捕获这种情况，之后由脚本等待主进程退出。
+            await Task.Delay(900).ConfigureAwait(false);
+            if (process.HasExited)
+            {
+                return LaunchFailed($"更新程序提前退出（退出码 {process.ExitCode}），安装未执行。日志：{prepared.LogFile}");
+            }
+
+            return new UpdateLaunchResult
+            {
+                Started = true,
+                Message = $"更新程序已启动，本窗口将自动关闭并重启到 v{prepared.Update.Version}。",
+            };
+        }
+        catch (Exception ex)
+        {
+            return LaunchFailed("启动更新程序失败：" + Shorten(ex.Message));
+        }
+    }
+
+    /// <summary>解析并校验 latest.json 的版本、tag、资产表等基础结构；不验证平台资产是否存在。</summary>
+    public static bool TryParseManifest(string json, out ReleaseManifest? manifest, out string error)
+    {
+        manifest = null;
+        error = string.Empty;
+
+        try
+        {
+            manifest = JsonSerializer.Deserialize<ReleaseManifest>(json, JsonOptions);
+        }
+        catch (JsonException ex)
+        {
+            error = "发布清单不是有效 JSON：" + Shorten(ex.Message);
+            return false;
+        }
+
+        if (manifest is null)
+        {
+            error = "发布清单为空。";
+            return false;
+        }
+
+        if (!UpdateVersion.TryParse(manifest.Version, out var version))
+        {
+            error = "发布清单版本号不合法。";
+            return false;
+        }
+
+        if (!IsSafeTag(manifest.Tag) ||
+            !string.Equals(manifest.Tag, "v" + version, StringComparison.OrdinalIgnoreCase))
+        {
+            error = "发布清单的版本号与 Git tag 不一致。";
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(manifest.ReleaseUrl) &&
+            (!Uri.TryCreate(manifest.ReleaseUrl, UriKind.Absolute, out var pageUri) ||
+             (pageUri.Scheme != Uri.UriSchemeHttps && pageUri.Scheme != Uri.UriSchemeHttp)))
+        {
+            error = "发布清单的 Release 页面地址不合法。";
+            return false;
+        }
+
+        if (manifest.Assets is null || manifest.Assets.Count == 0)
+        {
+            error = "发布清单没有可用的安装包。";
+            return false;
+        }
+
+        return true;
+    }
+
+    public void Dispose()
+    {
+        if (_ownsHttp)
+        {
+            _http.Dispose();
+        }
+    }
+
+    private UpdatePreparationResult PreparationFailed(string message) =>
+        new() { Success = false, Message = message };
+
+    private UpdateLaunchResult LaunchFailed(string message) =>
+        new() { Started = false, Message = message };
+
+    private bool TryCreateUpdateInfo(
+        ReleaseManifest manifest,
+        UpdateVersion version,
+        out UpdateInfo? info,
+        out string error)
+    {
+        info = null;
+        error = string.Empty;
+
+        if (!manifest.Assets.TryGetValue(_assetKey, out var asset) || asset is null)
+        {
+            error = $"最新发布 v{version} 没有提供当前平台（{_assetKey}）的安装包。";
+            return false;
+        }
+
+        if (!ValidateAsset(asset, out var downloadUrl, out error))
+        {
+            return false;
+        }
+
+        info = new UpdateInfo(manifest, asset, downloadUrl, version);
+        return true;
+    }
+
+    private static bool ValidateAsset(ReleaseAsset asset, out string downloadUrl, out string error)
+    {
+        downloadUrl = string.Empty;
+        error = string.Empty;
+
+        if (asset.Size <= 0)
+        {
+            error = "发布清单的安装包大小不合法。";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(asset.Sha256) || !Sha256Pattern.IsMatch(asset.Sha256.Trim()))
+        {
+            error = "发布清单缺少合法的 SHA-256 校验值。";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(asset.File) ||
+            !asset.File.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
+            asset.File != Path.GetFileName(asset.File) ||
+            asset.File.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            error = "发布清单的安装包文件名不合法。";
+            return false;
+        }
+
+        if (!Uri.TryCreate(asset.Url?.Trim(), UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            error = "发布清单的安装包下载地址不合法。";
+            return false;
+        }
+
+        downloadUrl = uri.AbsoluteUri;
+        return true;
+    }
+
+    private bool CheckCanInstallInPlace(out string reason)
+    {
+        reason = string.Empty;
+
+        if (!OperatingSystem.IsWindows())
+        {
+            reason = "应用内自动更新只支持 Windows 绿色版；其他系统请在 GitHub Releases 手动下载。";
+            return false;
+        }
+
+        if (!Directory.Exists(_installRoot) || !File.Exists(Path.Combine(_installRoot, _executableName)))
+        {
+            reason = "当前程序文件不完整，无法自动更新；请从 GitHub Releases 重新下载完整绿色包。";
+            return false;
+        }
+
+        var driveRoot = Path.GetPathRoot(_installRoot);
+        if (!string.IsNullOrEmpty(driveRoot) &&
+            string.Equals(driveRoot.TrimEnd('\\', '/'), _installRoot.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "不能把磁盘根目录当作程序目录，请解压到独立的绿色版文件夹。";
+            return false;
+        }
+
+        var normalized = _installRoot.Replace('/', '\\');
+        if (normalized.IndexOf("\\bin\\debug\\", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            normalized.IndexOf("\\bin\\release\\", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            reason = "开发构建（bin\\Debug 或 bin\\Release）不执行自动替换，请用发布 zip 解压后的绿色目录验证更新。";
+            return false;
+        }
+
+        if (IsSameOrChild(_updatesRoot, _installRoot) || IsSameOrChild(_installRoot, _updatesRoot))
+        {
+            reason = "更新缓存目录必须与程序目录分离，不能互相嵌套。";
+            return false;
+        }
+
+        if (!CanWriteDirectory(_installRoot))
+        {
+            reason = "程序目录不可写；请把绿色版解压到有写入权限的文件夹，或从 Releases 手动下载更新。";
+            return false;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(_updatesRoot);
+            if (!CanWriteDirectory(_updatesRoot))
+            {
+                reason = "更新缓存目录不可写；请检查程序所在文件夹的权限，或从 Releases 手动下载更新。";
+                return false;
+            }
+        }
+        catch (Exception ex)
+        {
+            reason = "无法创建更新缓存目录：" + Shorten(ex.Message);
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool CanWriteDirectory(string directory)
+    {
+        var probe = Path.Combine(directory, ".stocklab-write-probe-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            File.WriteAllText(probe, "ok");
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(probe)) File.Delete(probe);
+            }
+            catch
+            {
+                // 忽略探测清理失败
+            }
+
+            return false;
+        }
+    }
+
+    private static void ValidateArchive(string packagePath, string extractDir)
+    {
+        var root = Path.GetFullPath(extractDir);
+        if (!root.EndsWith(Path.DirectorySeparatorChar)) root += Path.DirectorySeparatorChar;
+
+        using var archive = ZipFile.OpenRead(packagePath);
+        long total = 0;
+        var count = 0;
+        foreach (var entry in archive.Entries)
+        {
+            count++;
+            if (count > MaxArchiveEntries)
+            {
+                throw new UpdateFailureException("安装包内文件数量异常，已拒绝解压。");
+            }
+
+            total += entry.Length;
+            if (total > MaxExtractedBytes)
+            {
+                throw new UpdateFailureException("安装包解压后体积异常，已拒绝解压。");
+            }
+
+            var destination = Path.GetFullPath(Path.Combine(extractDir, entry.FullName));
+            if (!destination.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new UpdateFailureException("安装包包含越界路径，已拒绝解压。");
+            }
+        }
+    }
+
+    private static string? FindPackageRoot(string extractDir, string executableName, out string error)
+    {
+        error = string.Empty;
+        if (File.Exists(Path.Combine(extractDir, executableName)))
+        {
+            return extractDir;
+        }
+
+        var matches = Directory.EnumerateDirectories(extractDir)
+            .Where(directory => File.Exists(Path.Combine(directory, executableName)))
+            .ToArray();
+        if (matches.Length == 1)
+        {
+            return matches[0];
+        }
+
+        error = matches.Length == 0
+            ? $"安装包内没有找到 {executableName}，无法更新。"
+            : "安装包内有多个候选程序目录，无法确定要安装的版本。";
+        return null;
+    }
+
+    private static async Task<string?> ReadLimitedStringAsync(HttpContent content, int maxBytes, CancellationToken token)
+    {
+        await using var stream = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        using var memory = new MemoryStream();
+        var buffer = new byte[8192];
+        while (true)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false);
+            if (read <= 0) break;
+            if (memory.Length + read > maxBytes) return null;
+            memory.Write(buffer, 0, read);
+        }
+
+        return Encoding.UTF8.GetString(memory.GetBuffer(), 0, (int)memory.Length);
+    }
+
+    private static string LoadUpdateScript()
+    {
+        using var stream = typeof(GitHubReleasesUpdater).Assembly.GetManifestResourceStream("StockLab.Core.Updates.apply-update.ps1")
+            ?? throw new InvalidOperationException("缺少内嵌的 apply-update.ps1 资源。");
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    private static string DescribeManifestHttpFailure(HttpStatusCode statusCode)
+    {
+        if (statusCode == HttpStatusCode.NotFound)
+        {
+            return "没有找到发布清单（HTTP 404）：请确认仓库已设为 Public，并且已发布带 latest.json 的 Release。";
+        }
+
+        if (statusCode == HttpStatusCode.Forbidden)
+        {
+            return "GitHub 拒绝读取发布清单（HTTP 403），请稍后重试。";
+        }
+
+        return $"无法读取 GitHub 发布清单（HTTP {(int)statusCode}）。";
+    }
+
+    private static string DescribeAssetHttpFailure(HttpStatusCode statusCode)
+    {
+        if (statusCode == HttpStatusCode.NotFound)
+        {
+            return "安装包下载失败（HTTP 404）：Release 资产可能尚未上传完整，请稍后重试或从 Releases 手动下载。";
+        }
+
+        return $"安装包下载失败（HTTP {(int)statusCode}）。";
+    }
+
+    private static bool IsSafeTag(string? tag) => !string.IsNullOrEmpty(tag) && TagPattern.IsMatch(tag);
+
+    private static string CurrentAssetKey()
+    {
+        var os = OperatingSystem.IsWindows() ? "win"
+            : OperatingSystem.IsMacOS() ? "osx"
+            : OperatingSystem.IsLinux() ? "linux" : "unknown";
+        var arch = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.X64 => "x64",
+            Architecture.Arm64 => "arm64",
+            Architecture.X86 => "x86",
+            Architecture.Arm => "arm",
+            _ => "unknown",
+        };
+        return os + "-" + arch;
+    }
+
+    private static string NormalizeDirectory(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (full.Length > 3)
+        {
+            full = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+
+        return full;
+    }
+
+    private static bool PathsEqual(string left, string right) =>
+        string.Equals(NormalizeDirectory(left), NormalizeDirectory(right), StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSameOrChild(string candidate, string parent)
+    {
+        if (string.Equals(candidate, parent, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var prefix = parent.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string Shorten(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "未知错误";
+        var singleLine = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return singleLine.Length <= 180 ? singleLine : singleLine[..180] + "…";
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch
+        {
+            // 清理失败不影响更新
+        }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        }
+        catch
+        {
+            // 失败残留由下次同 tag 下载前清理
+        }
+    }
+
+    private sealed class UpdateFailureException : Exception
+    {
+        public UpdateFailureException(string message) : base(message)
+        {
+        }
+    }
+}

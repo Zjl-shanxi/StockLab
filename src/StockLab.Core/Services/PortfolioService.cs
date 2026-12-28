@@ -105,6 +105,9 @@ public class PortfolioService
             series);
     }
 
+    /// <summary>底层行情服务（用于补挂本地缓存等）。</summary>
+    public Data.MarketDataService Market => _market;
+
     /// <summary>按需加载单只标的的日线（持仓详情 / K 线查看用）。</summary>
     public async Task<BarSeries?> LoadSeriesAsync(SymbolInfo symbol, CancellationToken cancellationToken = default)
     {
@@ -184,6 +187,21 @@ public class PortfolioService
         metrics.MonthBaseDate = monthBaseDate;
         metrics.MonthChange = monthBase > 1e-9 ? price / monthBase - 1d : 0d;
         metrics.MonthProfit = (price - monthBase) * input.Shares;
+
+        // 今日盈亏：今日买入的部分只算「买入价 → 现价」，其余部分算「昨收 → 现价」
+        var todayShares = Math.Clamp(input.TodayBuyShares, 0, input.Shares);
+        var baseShares = Math.Max(0d, input.Shares - todayShares);
+        var todayProfit = (price - prevClose) * baseShares;
+        if (todayShares > 0 && input.TodayBuyPrice > 0)
+        {
+            todayProfit += (price - input.TodayBuyPrice) * todayShares;
+        }
+        else
+        {
+            todayProfit += (price - prevClose) * todayShares;
+        }
+
+        metrics.DayProfit = todayProfit;
 
         // 周期收益
         var periods = options.Periods;

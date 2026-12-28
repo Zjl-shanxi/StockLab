@@ -35,8 +35,9 @@ public class ChartView : Control
 
     private const double BottomPad = 26d;
 
+    // 画布文字用随包分发的 Noto Sans SC：Android 系统字体缺中文粗体/部分字，会渲染成方框
     private static readonly Typeface LabelTypeface =
-        new(new FontFamily("Microsoft YaHei UI, PingFang SC, Noto Sans CJK SC, Segoe UI, sans-serif"));
+        new(Common.UiFont.Family);
 
     private static readonly IBrush AxisBrush = new SolidColorBrush(Color.Parse("#7D8AA0"));
 
@@ -68,6 +69,13 @@ public class ChartView : Control
 
     private bool _dragging;
 
+    /// <summary>触摸多点：用于双指捏合缩放。</summary>
+    private readonly Dictionary<int, Point> _touches = new();
+
+    private double _pinchStartDistance;
+
+    private int _pinchStartZoom;
+
     private double _dragStartX;
 
     private int _dragStartPan;
@@ -92,6 +100,8 @@ public class ChartView : Control
     public ChartView()
     {
         ClipToBounds = true;
+        // Avalonia 12 移除了 GestureRecognizers / PinchGestureRecognizer；
+        // 双指捏合统一走下面的触摸点跟踪（OnPointerPressed / OnPointerMoved）。
         DoubleTapped += OnDoubleTapped;
     }
 
@@ -166,6 +176,26 @@ public class ChartView : Control
     {
         base.OnPointerMoved(e);
         var position = e.GetPosition(this);
+
+        // 双指捏合：两指距离变大 → 放大（可见根数变少）
+        if (e.Pointer.Type == PointerType.Touch && _touches.ContainsKey(e.Pointer.Id))
+        {
+            _touches[e.Pointer.Id] = position;
+            if (_touches.Count >= 2)
+            {
+                var two = _touches.Values.ToList();
+                var distance = Math.Max(1e-6, Distance(two[0], two[1]));
+                var factor = _pinchStartDistance / distance;
+                var floor = Math.Min(12, _count);
+                var next = (int)Math.Round(_pinchStartZoom * factor);
+                next = Math.Clamp(next, floor, Math.Max(floor, _count));
+                _zoomBars = next >= _count ? 0 : next;
+                _hoverIndex = null;
+                RaiseViewChanged();
+                InvalidateVisual();
+                return;
+            }
+        }
             // 拖动平移：按像素差换算成根数
             if (_dragging && _count > 0 && _plot.Width > 1)
             {
@@ -332,7 +362,20 @@ public class ChartView : Control
         base.OnPointerPressed(e);
 
         _hoverPoint = e.GetPosition(this);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        // 触摸：记录触点；双指时进入捏合缩放（触摸不保证 IsLeftButtonPressed）
+        if (e.Pointer.Type == PointerType.Touch)
+        {
+            _touches[e.Pointer.Id] = _hoverPoint;
+            if (_touches.Count == 2)
+            {
+                var two = _touches.Values.ToList();
+                _pinchStartDistance = Math.Max(1e-6, Distance(two[0], two[1]));
+                _pinchStartZoom = _zoomBars <= 0 ? _count : _zoomBars;
+            }
+        }
+
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
+            && e.Pointer.Type != PointerType.Touch)
         {
             return;
         }
@@ -348,7 +391,19 @@ public class ChartView : Control
     {
         base.OnPointerReleased(e);
         _dragging = false;
+
+        if (_touches.Remove(e.Pointer.Id) && _touches.Count == 0)
+        {
+            _pinchStartDistance = 0;
+        }
         e.Pointer.Capture(null);
+    }
+
+    private static double Distance(Point a, Point b)
+    {
+        var dx = a.X - b.X;
+        var dy = a.Y - b.Y;
+        return Math.Sqrt(dx * dx + dy * dy);
     }
 
     /// <summary>双击复位。</summary>
@@ -399,7 +454,10 @@ public class ChartView : Control
 
         if (_zoomBars > 0)
         {
-            var hint = Text($"显示 {VisibleBars} 根 · 滚轮缩放 · 拖动平移 · 双击复位", 10d, LegendMutedBrush);
+            var touch = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+        var hint = Text(touch
+            ? $"显示 {VisibleBars} 根 · 双指缩放 · 单指平移"
+            : $"显示 {VisibleBars} 根 · 滚轮缩放 · 拖动平移 · 双击复位", 10d, LegendMutedBrush);
             context.DrawText(hint, new Point(_plot.Right - hint.Width - 2d, _plot.Y + 4d));
         }
     }

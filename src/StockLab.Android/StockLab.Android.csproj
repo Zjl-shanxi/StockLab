@@ -1,11 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0-android</TargetFramework>
-    <SupportedOSPlatformVersion>21</SupportedOSPlatformVersion>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <!-- 按要求只支持 Android 14 及以上（API 34）。 -->
+    <SupportedOSPlatformVersion>34</SupportedOSPlatformVersion>
     <OutputType>Exe</OutputType>
     <RootNamespace>StockLab.Android</RootNamespace>
-    <AssemblyName>StockLab.Android</AssemblyName>
+    <AssemblyName>JaSeq.Portfolio</AssemblyName>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
 
@@ -13,10 +14,31 @@
     <ApplicationVersion>1</ApplicationVersion>
     <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidExtractNativeLibs>true</AndroidExtractNativeLibs>
+    <!-- Debug 包默认用 Fast Deployment，程序集不进 APK，手动安装会报 No assemblies found -->
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AndroidIncludeDebugSymbols>false</AndroidIncludeDebugSymbols>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <Description>Android 宿主：手机/平板上直接运行同一套回测界面。</Description>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- 本机默认 Android SDK 只装了 API 35+，这里在缺 34 时自动回落到自带 API34 的 SDK 目录 -->
+    <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' and Exists('D:\Android\Sdk\platforms\android-34\android.jar')">D:\Android\Sdk</AndroidSdkDirectory>
+    <JavaSdkDirectory Condition="'$(JavaSdkDirectory)' == '' and Exists('D:\Tools\jdk-17\bin\javac.exe')">D:\Tools\jdk-17</JavaSdkDirectory>
+  </PropertyGroup>
+  <!-- 签名配置（由 keystore\keystore-secrets.txt 生成，不入库）；文件不存在时用调试签名 -->
+  <Import Project="..\..\keystore\signing.props" Condition="Exists('..\..\keystore\signing.props')" />
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <!-- 关掉裁剪与 AOT：Release 默认会裁剪，反射/序列化代码被优化掉会导致启动即闪退 -->
+    <!--  AOT：滚动时不再有 JIT 编译卡顿，高刷屏才跟得上  -->
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <AndroidLinkMode>SdkOnly</AndroidLinkMode>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Android" Version="$(AvaloniaVersion)" />
   </ItemGroup>

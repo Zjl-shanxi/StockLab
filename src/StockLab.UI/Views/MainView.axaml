@@ -6,6 +6,8 @@
              xmlns:models="using:StockLab.Core.Models"
              xmlns:views="using:StockLab.UI.Views"
              xmlns:vm="using:StockLab.UI.ViewModels"
+             xmlns:lumina="using:LuminaUI.Controls"
+             xmlns:media="using:Avalonia.Media"
              x:Class="StockLab.UI.Views.MainView"
              x:DataType="vm:MainViewModel"
              d:DesignHeight="980"
@@ -17,176 +19,165 @@
         <vm:MainViewModel />
     </Design.DataContext>
 
-    <Grid RowDefinitions="Auto,*">
+    <lumina:LuminaShell x:Name="AppShell"
+                       ShellKey="StockLab"
+                       PageContentPadding="0"
+                       OpenPaneLength="232"
+                       CompactPaneLength="64"
+                       IsCompactMenuEnabled="False"
+                       PaneBackground="{DynamicResource BrushBgElevated}"
+                       FooterBackground="{DynamicResource BrushBgElevated}">
 
-        <!--  ======================  顶部栏  ======================  -->
-        <Border x:Name="TopBar"
-                Grid.Row="0"
-                Height="66"
-                Background="{DynamicResource BrushBgElevated}"
-                BorderBrush="{DynamicResource BrushBorderSoft}"
-                BorderThickness="0,0,0,1">
-            <Grid x:Name="TopBarInner" Margin="20,0" ColumnDefinitions="Auto,Auto,*,Auto">
+        <lumina:LuminaShell.Title>
+            <StackPanel VerticalAlignment="Center" Spacing="0" Margin="2,0,0,0">
+                <TextBlock Text="{Binding PageTitle}"
+                           FontSize="17"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource LuminaTextPrimaryBrush}"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding PageSubtitle}"
+                           FontSize="10.5"
+                           Foreground="{DynamicResource BrushTextMuted}"
+                           TextTrimming="CharacterEllipsis"
+                           IsVisible="{Binding !IsMobileLayout}" />
+            </StackPanel>
+        </lumina:LuminaShell.Title>
 
-                <StackPanel VerticalAlignment="Center" Orientation="Horizontal" Spacing="11">
-                    <Border Width="34"
-                            Height="34"
-                            Background="{DynamicResource BrushAccentGradient}"
-                            CornerRadius="10">
-                        <Viewbox Margin="8">
-                            <Path Data="M 0 14 L 6 8 L 11 12 L 18 2"
-                                  Stroke="White"
-                                  StrokeLineCap="Round"
-                                  StrokeJoin="Round"
-                                  StrokeThickness="2.2" />
-                        </Viewbox>
-                    </Border>
-                    <StackPanel Spacing="1" VerticalAlignment="Center">
-                        <TextBlock FontSize="14.5"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BrushText}"
-                                   Text="JaSeq 股票管理" />
-                        <TextBlock FontSize="8.5"
-                                   Foreground="{DynamicResource BrushTextMuted}"
-                                   LetterSpacing="1.6"
-                                   Text="{Binding BuildStampText}" />
-                    </StackPanel>
-                </StackPanel>
-
-                <Border x:Name="NavHost"
-                        Grid.Column="1"
-                        Margin="18,0,0,0"
-                        VerticalAlignment="Center"
+        <lumina:LuminaShell.DefaultPageActions>
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Border IsVisible="{Binding !IsMobileLayout}"
                         Background="{DynamicResource BrushPanelSoft}"
                         BorderBrush="{DynamicResource BrushBorderSoft}"
                         BorderThickness="1"
-                        CornerRadius="10"
-                        Padding="3">
-                    <StackPanel Orientation="Horizontal" Spacing="2">
-                        <Button Classes="Nav"
-                                Classes.active="{Binding IsPortfolioPage}"
-                                Command="{Binding ShowPortfolioCommand}"
-                                Content="持仓总览" />
-                        <Button Classes="Nav"
-                                Classes.active="{Binding IsBacktestPage}"
-                                Command="{Binding ShowBacktestCommand}"
-                                Content="回测分析" />                        <Button Classes="Nav"
-                                Classes.active="{Binding IsSettingsPage}"
-                                Command="{Binding ShowSettingsCommand}"
-                                Content="设置" />
+                        CornerRadius="16"
+                        Padding="10,5"
+                        VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse Width="5" Height="5" VerticalAlignment="Center" Fill="{Binding StatusBrush}" />
+                        <TextBlock Text="{Binding SourceBadge}"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource BrushTextSecondary}"
+                                   VerticalAlignment="Center" />
                     </StackPanel>
                 </Border>
-
-                <StackPanel x:Name="StatusHost"
-                            Grid.Column="2"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Orientation="Horizontal"
-                            Spacing="8">
-                    <Border Background="{DynamicResource BrushPanelSoft}"
-                            BorderBrush="{DynamicResource BrushBorderSoft}"
-                            BorderThickness="1"
-                            CornerRadius="20"
-                            Padding="12,6">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Ellipse Width="7"
-                                     Height="7"
-                                     VerticalAlignment="Center"
-                                     Fill="{Binding StatusBrush}" />
-                            <TextBlock MaxWidth="460"
-                                       VerticalAlignment="Center"
-                                       FontSize="11.5"
-                                       Foreground="{DynamicResource BrushTextSecondary}"
-                                       Text="{Binding StatusText}"
-                                       TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                    </Border>
-                    <Border Background="{DynamicResource BrushPanelSoft}"
-                            BorderBrush="{DynamicResource BrushBorderSoft}"
-                            BorderThickness="1"
-                            CornerRadius="20"
-                            Padding="12,6">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock VerticalAlignment="Center"
-                                       FontSize="10.5"
-                                       Foreground="{DynamicResource BrushTextMuted}"
-                                       Text="数据源" />
-                            <TextBlock VerticalAlignment="Center"
-                                       FontSize="11"
-                                       FontWeight="SemiBold"
-                                       Foreground="{Binding SourceBadgeBrush}"
-                                       Text="{Binding SourceBadge}" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-
-                <StackPanel Grid.Column="3"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Orientation="Horizontal"
-                            Spacing="8"
-                            IsVisible="{Binding IsBacktestPage}">
-                    <Button Classes="Ghost"
-                            Command="{Binding ToggleThemeCommand}"
-                            Content="{Binding ThemeButtonText}"
-                            ToolTip.Tip="切换白天 / 黑夜主题" />
+                <Button x:Name="HeaderThemeButton"
+                        Classes="Ghost Small"
+                        Height="28"
+                        IsVisible="{Binding !IsMobileLayout}"
+                        Command="{Binding ToggleThemeCommand}"
+                        Content="{Binding ThemeButtonText}"
+                        ToolTip.Tip="切换白天 / 黑夜主题" />
+                <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsBacktestPage}">
                     <Button x:Name="ParamButton"
-                            Classes="Ghost"
+                            Classes="Ghost Small"
+                            Height="28"
+                            IsVisible="False"
                             Command="{Binding ToggleSidebarCommand}"
-                            Content="参数设置"
-                            IsVisible="False" />
+                            Content="参数" />
                     <Button x:Name="RunButton"
-                            Classes="Ghost"
+                            Classes="Primary Small"
+                            Height="28"
                             Command="{Binding RunCommand}"
                             Content="{Binding RunButtonText}" />
                 </StackPanel>
+            </StackPanel>
+        </lumina:LuminaShell.DefaultPageActions>
 
-                <StackPanel Grid.Column="4"
-                            VerticalAlignment="Center"
-                            Orientation="Horizontal"
-                            Spacing="2"
-                            Margin="10,0,0,0">
-                    <Button Classes="WinBtn"
-                            Padding="10,0"
-                            Command="{Binding ToggleThemeCommand}"
-                            Content="{Binding ThemeButtonText}"
-                            FontSize="11.5"
-                            ToolTip.Tip="切换白天 / 黑夜主题" />
-                    <Button Classes="WinBtn"
-                            Click="OnMinimizeClick"
-                            ToolTip.Tip="最小化">
-                        <Path Width="12"
-                              Height="12"
-                              Data="M1,6 H11"
-                              Stroke="{Binding $parent[Button].Foreground}"
+        <lumina:LuminaShell.MenuHeader>
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <Border Width="32" Height="32" CornerRadius="10"
+                        Background="{DynamicResource BrushAccentGradient}">
+                    <Viewbox Margin="8">
+                        <Path Data="M 0 14 L 6 8 L 11 12 L 18 2"
+                              Stroke="White"
+                              StrokeThickness="2.4"
                               StrokeLineCap="Round"
-                              StrokeThickness="1.5" />
-                    </Button>
-                    <Button Classes="WinBtn"
-                            Click="OnMaximizeClick"
-                            ToolTip.Tip="最大化 / 还原">
-                        <Path Width="12"
-                              Height="12"
-                              Data="M1.5,1.5 H10.5 V10.5 H1.5 Z"
-                              Stroke="{Binding $parent[Button].Foreground}"
-                              StrokeThickness="1.5" />
-                    </Button>
-                    <Button Classes="WinBtn close"
-                            Click="OnCloseClick"
-                            ToolTip.Tip="关闭">
-                        <Path Width="12"
-                              Height="12"
-                              Data="M2,2 L10,10 M10,2 L2,10"
-                              Stroke="{Binding $parent[Button].Foreground}"
-                              StrokeLineCap="Round"
-                              StrokeThickness="1.7" />
-                    </Button>
+                              StrokeJoin="Round" />
+                    </Viewbox>
+                </Border>
+                <StackPanel Spacing="-1" VerticalAlignment="Center">
+                    <TextBlock Text="JaSeq" FontSize="16" FontWeight="Bold"
+                               Foreground="{DynamicResource LuminaTextPrimaryBrush}" />
+                    <TextBlock Text="持仓统筹" FontSize="10.5"
+                               Foreground="{DynamicResource BrushTextMuted}" />
                 </StackPanel>
-            </Grid>
-        </Border>
+            </StackPanel>
+        </lumina:LuminaShell.MenuHeader>
 
-        <!--  ======================  主体  ======================  -->
-        <Grid Grid.Row="1">
+        <lumina:LuminaShell.MenuContent>
+            <StackPanel Spacing="10">
+                <lumina:LuminaNavigationView x:Name="AppNav"
+                                              SelectedKey="{Binding NavigationKey, Mode=TwoWay}"
+                                              SelectionChanged="OnNavigationSelectionChanged">
+                    <lumina:LuminaNavigationView.DataTemplates>
+                        <DataTemplate DataType="media:StreamGeometry" x:DataType="media:StreamGeometry">
+                            <PathIcon Width="18"
+                                      Height="18"
+                                      Data="{Binding}"
+                                      Foreground="{Binding $parent[ContentPresenter].(TextElement.Foreground)}" />
+                        </DataTemplate>
+                    </lumina:LuminaNavigationView.DataTemplates>
+                    <lumina:LuminaNavigationItem Name="portfolio"
+                                                  Header="持仓总览"
+                                                  Icon="{StaticResource NavIconPortfolio}" />
+                    <lumina:LuminaNavigationItem Name="backtest"
+                                                  Header="回测分析"
+                                                  Icon="{StaticResource NavIconBacktest}" />
+                    <lumina:LuminaNavigationItem Name="ladder"
+                                                  Header="连板天梯"
+                                                  Icon="{StaticResource NavIconLadder}" />
+                    <lumina:LuminaNavigationItem Name="settings"
+                                                  Header="设置"
+                                                  Icon="{StaticResource NavIconSettings}" />
+                </lumina:LuminaNavigationView>
+            </StackPanel>
+        </lumina:LuminaShell.MenuContent>
+
+        <lumina:LuminaShell.MenuFooter>
+            <StackPanel Margin="10,0,10,14" Spacing="8">
+                <Border Background="{DynamicResource BrushPanelSoft}"
+                        BorderBrush="{DynamicResource BrushBorderSoft}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Padding="11,9">
+                    <StackPanel Spacing="5">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                                     Fill="{Binding StatusBrush}" />
+                            <TextBlock Grid.Column="1"
+                                       Margin="7,0,0,0"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource BrushTextSecondary}"
+                                       Text="{Binding SourceBadge}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="2"
+                                       FontSize="9"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       Text="LIVE" />
+                        </Grid>
+                        <TextBlock FontSize="10"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="{Binding StatusText}"
+                                   TextWrapping="Wrap"
+                                   MaxLines="2"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+                <Button Classes="Ghost"
+                        Height="32"
+                        HorizontalAlignment="Stretch"
+                        Command="{Binding ToggleThemeCommand}"
+                        Content="{Binding ThemeButtonText}"
+                        ToolTip.Tip="切换白天 / 黑夜主题" />
+                <TextBlock FontSize="9"
+                           Foreground="{DynamicResource BrushTextMuted}"
+                           Text="{Binding BuildStampText}"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+        </lumina:LuminaShell.MenuFooter>
+
+        <!-- 页面内容 -->
+        <Grid>
         <Grid x:Name="Body" ColumnDefinitions="376,*" IsVisible="{Binding IsBacktestPage}">
 
             <!--  左侧参数区  -->
@@ -206,6 +197,7 @@
                                     <TextBlock Classes="FieldLabel" Text="股票 / ETF 代码" />
                                     <TextBox Text="{Binding SymbolText}" Watermark="510500" />
                                     <TextBlock Classes="FieldHint" Text="{Binding SymbolHint}" />
+                                    <controls:HelpNote Text="回测标的：决定按哪只股票 / ETF 的日线计算均线、偏离率与交易；6 位数字会自动识别交易所。换标的后结果会完全不同。" />
                                 </StackPanel>
                                 <StackPanel Spacing="7">
                                     <TextBlock Classes="FieldLabel" Text="基准指数" />
@@ -218,6 +210,7 @@
                                             </DataTemplate>
                                         </ComboBox.ItemTemplate>
                                     </ComboBox>
+                                    <controls:HelpNote Text="基准指数：用来比较策略有没有跑赢大盘、计算超额收益与 Beta，不影响策略本身的买卖信号。" />
                                 </StackPanel>
                             </StackPanel>
                         </Border>
@@ -329,6 +322,7 @@
                                             Content="全部"
                                             Tag="all" />
                                 </WrapPanel>
+                                <controls:HelpNote Text="起始 / 截止日期：只统计这段时间内的收益与交易。区间太短可能样本不足、均线未热身；太长会跨越更多市场风格。" />
                             </StackPanel>
                         </Border>
 
@@ -351,12 +345,14 @@
                                                        Maximum="250"
                                                        Minimum="2"
                                                        Value="{Binding MaPeriodValue}" />
+                                        <controls:HelpNote Text="回测均线周期：偏离率的参照线。周期越长，均线越平滑、反应越慢，交易和买卖信号通常越少；越短则更灵敏、更容易被震荡来回打脸。" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Spacing="7">
                                         <TextBlock Classes="FieldLabel" Text="仓位模式" />
                                         <ComboBox HorizontalAlignment="Stretch"
                                                   ItemsSource="{Binding PositionOptions}"
                                                   SelectedItem="{Binding SelectedPosition}" />
+                                        <controls:HelpNote Text="仓位模式：满仓 = 每次用全部可用资金买入；半仓 = 只用一半。影响每笔盈亏金额、波动和回撤。" />
                                     </StackPanel>
                                 </Grid>
                                 <Grid ColumnDefinitions="*,10,*">
@@ -367,6 +363,7 @@
                                                        Maximum="-0.1"
                                                        Minimum="-50"
                                                        Value="{Binding BuyDeviationValue}" />
+                                        <controls:HelpNote Text="买入偏离率：现价低于均线多少 % 才记作买入信号。越负越严格，买点更少；回测以次一交易日开盘价成交。" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Spacing="7">
                                         <TextBlock Classes="FieldLabel" Text="卖出偏离率（≥）" />
@@ -375,6 +372,7 @@
                                                        Maximum="50"
                                                        Minimum="0.1"
                                                        Value="{Binding SellDeviationValue}" />
+                                        <controls:HelpNote Text="卖出偏离率：现价高于均线多少 % 记作卖出信号。越小越容易止盈 / 卖出；数值太大可能长时间不触发，收益回吐。" />
                                     </StackPanel>
                                 </Grid>
                                 <WrapPanel>
@@ -680,7 +678,7 @@
                     </Border>
 
                     <!--  KPI 卡片  -->
-                    <ItemsControl ItemsSource="{Binding Stats}">
+                    <ItemsControl ItemsSource="{Binding Stats}" IsVisible="{Binding IsDesktopLayout}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <WrapPanel />
@@ -702,6 +700,35 @@
                                                    Foreground="{Binding ValueBrush}"
                                                    Text="{Binding Value}" />
                                         <TextBlock Classes="KpiSub" Text="{Binding Sub}" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!--  KPI 卡片（移动端 2 列）  -->
+                    <ItemsControl ItemsSource="{Binding Stats}" IsVisible="{Binding IsMobileLayout}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Columns="2" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:StatItem">
+                                <Border Margin="0,0,8,8" Padding="12,10"
+                                        Background="{DynamicResource BrushBgElevated}"
+                                        BorderBrush="{DynamicResource BrushBorderSoft}"
+                                        BorderThickness="1" CornerRadius="12">
+                                    <StackPanel Spacing="5">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Border Width="3" Height="11" VerticalAlignment="Center"
+                                                    Background="{Binding AccentBrush}" CornerRadius="2" />
+                                            <TextBlock FontSize="10.5" Foreground="{DynamicResource BrushTextSecondary}" Text="{Binding Label}" />
+                                        </StackPanel>
+                                        <TextBlock FontSize="18" FontWeight="SemiBold"
+                                                   Foreground="{Binding ValueBrush}" Text="{Binding Value}" />
+                                        <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}"
+                                                   Text="{Binding Sub}" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Border>
                             </DataTemplate>
@@ -979,18 +1006,42 @@
                     ZIndex="4" />
         </Grid>
 
-        <!--  持仓总览页  -->
-                <Panel IsVisible="{Binding IsSettingsPage}">
-            <views:SettingsView DataContext="{Binding Settings}" />
-        </Panel>
+        <!--  设置页  -->
+        <Panel x:Name="SettingsPageHost" IsVisible="{Binding IsSettingsPage}" />
 
-        <ContentControl Content="{Binding Portfolio}" IsVisible="{Binding IsPortfolioPage}">
-            <ContentControl.ContentTemplate>
-                <DataTemplate x:DataType="vm:PortfolioViewModel">
-                    <views:PortfolioView />
-                </DataTemplate>
-            </ContentControl.ContentTemplate>
-        </ContentControl>
+        <!--  连板天梯：移动端单列 / 桌面端海报  -->
+        <Panel x:Name="MobileLadderHost" IsVisible="{Binding IsMobileLadder}" />
+        <Panel x:Name="DesktopLadderHost" IsVisible="{Binding IsDesktopLadder}" />
+
+        <!--  持仓总览：桌面 / 手机共用同一个 PortfolioView（窄屏自动重排，功能不再分叉）  -->
+        <Panel x:Name="DesktopPortfolioHost" IsVisible="{Binding IsPortfolioPage}" />
+
+            <!-- 全局提醒气泡 -->
+            <Border IsVisible="{Binding Portfolio.IsToastVisible}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Bottom"
+                    Margin="16,0,16,24"
+                    Padding="14,10"
+                    MaxWidth="520"
+                    CornerRadius="14"
+                    Background="{DynamicResource BrushBgElevated}"
+                    BorderBrush="{DynamicResource BrushWarn}"
+                    BorderThickness="1"
+                    BoxShadow="0 8 24 0 #44000000"
+                    ZIndex="20">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Border Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center"
+                            Background="{DynamicResource BrushWarn}" />
+                    <StackPanel Spacing="2">
+                        <TextBlock FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BrushWarn}" Text="提醒触发" />
+                        <TextBlock FontSize="12.5"
+                                   Foreground="{DynamicResource BrushText}"
+                                   Text="{Binding Portfolio.ToastText}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
         </Grid>
-    </Grid>
+    </lumina:LuminaShell>
 </UserControl>

@@ -209,8 +209,7 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
                 <Button Classes="Ghost" Click="OnRefreshClick" Content="立即刷新" />
                 <Button Classes="Ghost" Click="OnToggleMonitorClick" Content="{Binding MonitorButtonText}" />
-                <Button Classes="Ghost" Click="OnFloatingClick" Content="浮窗模式" />
-                <Button Classes="Primary" Click="OnCloseClick" Content="退出大屏" />
+                <Button Classes="Primary" Click="OnCloseClick" Content="还原主程序" />
             </StackPanel>
         </Grid>
     </Grid>

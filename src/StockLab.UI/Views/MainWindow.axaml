@@ -1,25 +1,50 @@
-<Window xmlns="https://github.com/avaloniaui"
+<lumina:LuminaWindow xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:lumina="using:LuminaUI.Controls"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:views="using:StockLab.UI.Views"
         x:Class="StockLab.UI.Views.MainWindow"
-        ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaChromeHints="NoChrome"
-        ExtendClientAreaTitleBarHeightHint="-1"
-        SystemDecorations="None"
-        Title="JaSeq 股票管理"
+        Title="JaSeq 持仓统筹"
         Icon="/Assets/app.png"
         Width="1580"
         Height="1000"
         MinWidth="860"
         MinHeight="620"
         Background="{DynamicResource BrushBg}"
+        ContentBackground="{DynamicResource BrushBg}"
         FontFamily="{DynamicResource FontUI}"
         WindowStartupLocation="CenterScreen"
         WindowState="Maximized"
+        WindowChromeMode="Extended"
+        ExtendedSystemButtonMode="Auto"
+        UseApplicationNameAsDefaultTitle="False"
         mc:Ignorable="d">
 
-    <views:MainView />
+    <lumina:LuminaWindow.TitleBarLeftContent>
+        <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+            <Border Width="24" Height="24" CornerRadius="7"
+                    Background="{DynamicResource BrushAccentGradient}">
+                <Viewbox Margin="5">
+                    <Path Data="M 0 14 L 6 8 L 11 12 L 18 2"
+                          Stroke="White"
+                          StrokeThickness="2.4"
+                          StrokeLineCap="Round"
+                          StrokeJoin="Round" />
+                </Viewbox>
+            </Border>
+            <TextBlock Text="JaSeq 持仓统筹"
+                       FontSize="12.5"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center" />
+        </StackPanel>
+    </lumina:LuminaWindow.TitleBarLeftContent>
 
-</Window>
+    <!--  启动时先只画这块占位（logo + 文案），首帧立刻可见；
+          真正的 MainView 在首帧渲染完成后由 App 通过 SetContent 挂进来，
+          避免整棵界面树（持仓页 + K 线 + 参数区）阻塞窗口出现。  -->
+    <Grid x:Name="WindowHost" Background="{DynamicResource BrushBg}">
+        <views:SplashView />
+    </Grid>
+
+</lumina:LuminaWindow>

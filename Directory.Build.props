@@ -3,11 +3,11 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AvaloniaVersion>11.3.11</AvaloniaVersion>
+    <AvaloniaVersion>12.2.0</AvaloniaVersion>
     <NuGetAudit>false</NuGetAudit>
     <SatelliteResourceLanguages>zh-Hans;en</SatelliteResourceLanguages>
     <Version>1.0.0</Version>
     <Company>StockLab</Company>
-    <Product>偏离率回测工作台</Product>
+    <Product>JaSeq 持仓统筹</Product>
   </PropertyGroup>
 </Project>

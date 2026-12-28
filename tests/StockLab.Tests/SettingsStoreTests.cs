@@ -120,6 +120,29 @@ public class SettingsStoreTests
         Assert.NotNull(store.Load());
     }
 
+    [Fact]
+    public void ShowHelpHints_ShouldDefaultTrue_AndRoundTrip()
+    {
+        Assert.True(new AppSettings().ShowHelpHints);
+
+        var directory = CreateTempDirectory();
+        try
+        {
+            var store = new SettingsStore(directory);
+            var settings = new AppSettings { ShowHelpHints = false };
+            Assert.True(store.Save(settings), store.LastError);
+            Assert.False(store.Load().ShowHelpHints);
+
+            // 旧版配置没有这个字段：保持默认打开，不能因为反序列化成 false
+            File.WriteAllText(store.FilePath!, "{\"Version\":1}");
+            Assert.True(store.Load().ShowHelpHints);
+        }
+        finally
+        {
+            TryDelete(directory);
+        }
+    }
+
     private static string CreateTempDirectory()
     {
         var directory = Path.Combine(AppContext.BaseDirectory, "test-settings-" + Guid.NewGuid().ToString("N"));

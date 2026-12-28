@@ -12,6 +12,9 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using LuminaUI.Controls;
 using StockLab.UI.ViewModels;
 
 namespace StockLab.UI.Views;
@@ -22,10 +25,17 @@ namespace StockLab.UI.Views;
 /// </summary>
 public partial class MainView : UserControl
 {
-    /// <summary>低于该宽度时切换为单列 + 抽屉布局。</summary>
+    /// <summary>低于该宽度时回测页参数区切换为单列 + 抽屉布局。</summary>
     private const double CompactWidth = 1140d;
 
+    /// <summary>达到该宽度时展开 LuminaShell 侧边导航，否则收成 64px 图标栏。</summary>
+    private const double ExpandedPaneWidth = 1500d;
+
     private bool _compact;
+
+    private bool _paneModeApplied;
+
+    private bool _paneExpanded;
 
     private MainViewModel? _viewModel;
 
@@ -33,6 +43,15 @@ public partial class MainView : UserControl
     {
         InitializeComponent();
         SizeChanged += (_, e) => ApplyLayout(e.NewSize.Width);
+        Loaded += (_, _) => RepairShellMenuChrome();
+        AppShell.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == LuminaShell.IsMenuOpenProperty
+                || e.Property == LuminaShell.IsCompactMenuEnabledProperty)
+            {
+                Dispatcher.UIThread.Post(RepairShellMenuChrome, DispatcherPriority.Loaded);
+            }
+        };
     }
 
     /// <inheritdoc />
@@ -58,6 +77,7 @@ public partial class MainView : UserControl
         }
 
         UpdateSidebarVisibility();
+        EnsurePages();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -65,6 +85,53 @@ public partial class MainView : UserControl
         if (e.PropertyName is nameof(MainViewModel.IsSidebarOpen) or nameof(MainViewModel.IsBacktestPage) or nameof(MainViewModel.IsPortfolioPage))
         {
             UpdateSidebarVisibility();
+        }
+
+        if (e.PropertyName is nameof(MainViewModel.IsSettingsPage)
+            or nameof(MainViewModel.IsMobileLadder)
+            or nameof(MainViewModel.IsDesktopLadder)
+            or nameof(MainViewModel.IsMobilePortfolio)
+            or nameof(MainViewModel.IsDesktopPortfolio)
+            or nameof(MainViewModel.IsMobileLayout))
+        {
+            EnsurePages();
+        }
+    }
+
+    /// <summary>
+    ///     按需创建页面视图：冷启动时只构建当前可见的那一页（其余页首次打开再建），
+    ///     避免启动时把 5 个页面（含 1500 行的桌面持仓页）全部实例化、布局一遍。
+    /// </summary>
+    private void EnsurePages()
+    {
+        if (_viewModel is not { } vm)
+        {
+            return;
+        }
+
+        if (vm.IsSettingsPage && SettingsPageHost.Children.Count == 0)
+        {
+            SettingsPageHost.Children.Add(new SettingsView { DataContext = vm.Settings });
+        }
+
+        if (vm.IsMobileLadder && MobileLadderHost.Children.Count == 0)
+        {
+            MobileLadderHost.Children.Add(new MobileLadderView { DataContext = vm.Portfolio });
+        }
+
+        if (vm.IsDesktopLadder && DesktopLadderHost.Children.Count == 0)
+        {
+            DesktopLadderHost.Children.Add(new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                Content = new LadderView { MinWidth = 760, DataContext = vm.Portfolio },
+            });
+        }
+
+        if (vm.IsPortfolioPage && DesktopPortfolioHost.Children.Count == 0)
+        {
+            DesktopPortfolioHost.Children.Add(new PortfolioView { DataContext = vm.Portfolio });
         }
     }
 
@@ -76,9 +143,27 @@ public partial class MainView : UserControl
             return;
         }
 
-        var compact = width < CompactWidth;
-        if (_compact == compact && Body.ColumnDefinitions.Count == (compact ? 1 : 2))
+        // 手机竖屏（< 768）走单列移动布局；与 LuminaShell 的抽屉断点保持一致
+        var mobile = width < 768d;
+        if (_viewModel is not null && _viewModel.IsMobileLayout != mobile)
         {
+            _viewModel.IsMobileLayout = mobile;
+        }
+
+        var expandPane = width >= ExpandedPaneWidth;
+        if (!_paneModeApplied || expandPane != _paneExpanded)
+        {
+            _paneModeApplied = true;
+            _paneExpanded = expandPane;
+            AppShell.IsCompactMenuEnabled = !expandPane;
+            AppShell.IsMenuOpen = expandPane;
+            Dispatcher.UIThread.Post(RepairShellMenuChrome, DispatcherPriority.Loaded);
+        }
+
+        var compact = width < CompactWidth;
+        if (_compact == compact)
+        {
+            UpdateSidebarVisibility();
             return;
         }
 
@@ -95,11 +180,10 @@ public partial class MainView : UserControl
             Grid.SetRow(SidebarHost, 0);
             SidebarHost.ZIndex = 10;
 
-            SidebarHost.Width = Math.Min(364d, Math.Max(300d, width - 56d));
+            SidebarHost.Width = width < 768d ? width : Math.Min(364d, Math.Max(300d, width - 56d));
             SidebarHost.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
             SidebarHost.BoxShadow = BoxShadows.Parse("16 0 56 0 #A0000000");
 
-            ParamButton.IsVisible = true;
             Grid.SetColumnSpan(Scrim, 1);
             Scrim.ZIndex = 5;
         }
@@ -118,11 +202,35 @@ public partial class MainView : UserControl
             SidebarHost.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
             SidebarHost.BoxShadow = default;
 
-            ParamButton.IsVisible = false;
             Grid.SetColumnSpan(Scrim, 2);
         }
 
         UpdateSidebarVisibility();
+    }
+
+    /// <summary>
+    /// LuminaUI 0.7.0 的 Shell 模板里，菜单头/脚带有
+    /// <c>Border#PART_MenuHeader[IsVisible=False]</c> 的自锁定样式：模板初次应用时
+    /// <c>MenuHeader</c> 尚未赋值，会把 IsVisible 锁在 False。这里在模板落地后
+    /// 用本地值纠正一次；仅当外壳确实展开菜单时才修复，收起 / 窄屏抽屉不受影响。
+    /// </summary>
+    private void RepairShellMenuChrome()
+    {
+        if (!AppShell.EffectiveIsMenuOpen)
+        {
+            return;
+        }
+
+        foreach (var name in new[] { "PART_MenuHeader", "PART_MenuFooter" })
+        {
+            var part = this.GetVisualDescendants()
+                .OfType<Control>()
+                .FirstOrDefault(control => control.Name == name);
+            if (part is { IsVisible: false })
+            {
+                part.SetCurrentValue(IsVisibleProperty, true);
+            }
+        }
     }
 
     private void UpdateSidebarVisibility()
@@ -132,9 +240,7 @@ public partial class MainView : UserControl
 
         SidebarHost.IsVisible = isBacktest && (!_compact || open);
         Scrim.IsVisible = _compact && open && isBacktest;
-
-        // 窄屏顶栏放不下状态胶囊，隐藏以免与「参数设置」按钮重叠
-        StatusHost.IsVisible = isBacktest && !_compact;
+        ParamButton.IsVisible = isBacktest && _compact;
     }
 
     private void OnScrimPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -142,6 +248,15 @@ public partial class MainView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.IsSidebarOpen = false;
+        }
+    }
+
+    /// <summary>手机抽屉里点完导航项立即收起，直接看到目标页面。</summary>
+    private void OnNavigationSelectionChanged(object? sender, RoutedEventArgs e)
+    {
+        if (Bounds.Width < 768d)
+        {
+            AppShell.IsMenuOpen = false;
         }
     }
 
@@ -188,51 +303,6 @@ public partial class MainView : UserControl
         if (sender is Button { Tag: WatchlistItem item } && DataContext is MainViewModel viewModel)
         {
             viewModel.RemoveSymbol(item);
-        }
-    }
-    // ==================== 自绘窗体的标题栏交互 ====================
-
-    private Window? Host => TopLevel.GetTopLevel(this) as Window;
-
-    /// <summary>按住顶栏空白处拖动窗口（按钮上不触发）。</summary>
-    private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (Host is not { } window || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-        {
-            return;
-        }
-
-        // 只有点在顶栏背景（而不是里面的按钮 / 输入框）时才拖动
-        if (!ReferenceEquals(e.Source, sender))
-        {
-            return;
-        }
-
-        window.BeginMoveDrag(e);
-    }
-
-    /// <summary>双击顶栏在最大化 / 还原之间切换。</summary>
-    private void OnTitleBarDoubleTapped(object? sender, TappedEventArgs e) => ToggleMaximize();
-
-    private void OnMinimizeClick(object? sender, RoutedEventArgs e)
-    {
-        if (Host is { } window)
-        {
-            window.WindowState = WindowState.Minimized;
-        }
-    }
-
-    private void OnMaximizeClick(object? sender, RoutedEventArgs e) => ToggleMaximize();
-
-    private void OnCloseClick(object? sender, RoutedEventArgs e) => Host?.Close();
-
-    private void ToggleMaximize()
-    {
-        if (Host is { } window)
-        {
-            window.WindowState = window.WindowState == WindowState.Maximized
-                ? WindowState.Normal
-                : WindowState.Maximized;
         }
     }
 }

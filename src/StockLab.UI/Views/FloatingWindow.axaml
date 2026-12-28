@@ -58,10 +58,10 @@
                                 FontSize="11"
                                 ToolTip.Tip="在「列表」与「单只轮播」之间切换" />
                         <Button Classes="IconGhost"
-                                Click="OnScreenClick"
-                                Content="大屏"
+                                Click="OnMainClick"
+                                Content="主程序"
                                 FontSize="11"
-                                ToolTip.Tip="切换到全屏大屏监测" />
+                                ToolTip.Tip="还原主程序（浮窗会关闭）" />
                         <Button Classes="IconGhost"
                                 Click="OnCloseClick"
                                 Content="✕"
@@ -210,42 +210,41 @@
                 </Grid>
             </StackPanel>
 
-            <!--  底部汇总  -->
+            <!--  底部：大盘指数（替代原来的总浮动盈亏 / 状态文字）  -->
             <Border Grid.Row="2"
-                    Padding="12,8"
+                    Padding="12,7"
                     Margin="10,2,10,10"
                     Background="{DynamicResource BrushPanelSoft}"
                     CornerRadius="10">
-                <Grid ColumnDefinitions="*,Auto">
-                    <StackPanel Spacing="2">
-                        <TextBlock FontSize="10"
-                                   Foreground="{DynamicResource BrushTextMuted}"
-                                   Text="总浮动盈亏" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock FontFamily="{DynamicResource FontNumber}"
-                                       FontSize="15"
-                                       FontWeight="Bold"
-                                       Foreground="{Binding TotalProfitBrush}"
-                                       Text="{Binding TotalProfitText}" />
-                            <TextBlock VerticalAlignment="Bottom"
-                                       FontFamily="{DynamicResource FontNumber}"
-                                       FontSize="11.5"
-                                       Foreground="{DynamicResource BrushTextSecondary}"
-                                       Text="{Binding TotalDayText}" />
-                        </StackPanel>
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" HorizontalAlignment="Right" Spacing="2">
-                        <TextBlock HorizontalAlignment="Right"
-                                   FontSize="10"
-                                   Foreground="{DynamicResource BrushTextMuted}"
-                                   Text="{Binding SessionText}" />
-                        <TextBlock x:Name="StatusText"
-                                   HorizontalAlignment="Right"
-                                   FontSize="10"
-                                   Foreground="{DynamicResource BrushTextMuted}"
-                                   Text="{Binding QuoteStatusText}" />
-                    </StackPanel>
-                </Grid>
+                <ItemsControl ItemsSource="{Binding IndexRows}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="3" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:IndexRow">
+                            <StackPanel Spacing="1">
+                                <TextBlock FontSize="9.5"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           Text="{Binding Name}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <TextBlock FontFamily="{DynamicResource FontNumber}"
+                                               FontSize="13"
+                                               FontWeight="Bold"
+                                               Foreground="{Binding Tone}"
+                                               Text="{Binding PriceText}" />
+                                    <TextBlock VerticalAlignment="Bottom"
+                                               FontFamily="{DynamicResource FontNumber}"
+                                               FontSize="10.5"
+                                               Foreground="{Binding Tone}"
+                                               Text="{Binding ChangeText}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </Border>
         </Grid>
     </Border>

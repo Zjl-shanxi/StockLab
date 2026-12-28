@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             x:Class="StockLab.UI.Views.SplashView"
+             Background="{DynamicResource BrushBg}"
+             FontFamily="{DynamicResource FontUI}"
+             mc:Ignorable="d">
+    <!--  启动占位：桌面窗口 / 手机首帧都用它，点击后立刻能看到 logo，重型界面树随后再挂载。  -->
+    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="18">
+        <Border Width="64"
+                Height="64"
+                CornerRadius="18"
+                HorizontalAlignment="Center"
+                Background="{DynamicResource BrushAccentGradient}">
+            <Viewbox Margin="14">
+                <Path Data="M 0 14 L 6 8 L 11 12 L 18 2"
+                      Stroke="White"
+                      StrokeLineCap="Round"
+                      StrokeJoin="Round"
+                      StrokeThickness="2.4" />
+            </Viewbox>
+        </Border>
+        <TextBlock HorizontalAlignment="Center"
+                   FontSize="22"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource BrushText}"
+                   Text="JaSeq 持仓统筹" />
+        <TextBlock HorizontalAlignment="Center"
+                   FontSize="12"
+                   Foreground="{DynamicResource BrushTextMuted}"
+                   Text="正在加载持仓与行情…" />
+    </StackPanel>
+</UserControl>

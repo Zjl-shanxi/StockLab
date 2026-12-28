@@ -34,6 +34,9 @@ public static class MonitorHost
     /// <summary>浮窗是否正在显示。</summary>
     public static bool IsFloatingVisible => _floating is { IsVisible: true };
 
+    /// <summary>浮窗最后一次可见时的位置（隐藏 / 切换后复用，避免回到默认位置）。</summary>
+    public static PixelPoint? LastFloatingPosition { get; set; }
+
     /// <summary>大屏是否正在显示。</summary>
     public static bool IsScreenVisible => _screen is { IsVisible: true };
 
@@ -139,7 +142,15 @@ public static class MonitorHost
     public static void CloseScreen() => _screen?.Close();
 
     /// <summary>关闭浮窗（主窗口会被带回前台）。</summary>
-    public static void CloseFloating() => _floating?.Close();
+    public static void CloseFloating()
+    {
+        if (_floating is { } floating)
+        {
+            LastFloatingPosition = floating.Position;
+        }
+
+        _floating?.Close();
+    }
 
     /// <summary>切回主窗口。</summary>
     public static void BackToMain()
@@ -202,6 +213,7 @@ public static class MonitorHost
 
         if (window.IsVisible)
         {
+            if (window is FloatingWindow fw) { LastFloatingPosition = fw.Position; }
             window.Hide();
 
             // 隐藏浮窗/大屏时，Avalonia 可能把主窗口重新显示出来，这里再压一次
@@ -265,6 +277,7 @@ public static class MonitorHost
         var action = NextToggleAction(_floating is not null, _floating is { IsVisible: true });
         if (action == ToggleAction.Hide && _floating is { } visible)
         {
+            LastFloatingPosition = visible.Position;
             visible.Hide();
 
             // 隐藏浮窗后主窗口回来：三形态互斥，任何时候都至少有一个窗口在手

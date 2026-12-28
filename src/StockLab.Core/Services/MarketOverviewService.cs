@@ -9,6 +9,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using StockLab.Core.Models;
+using System.Text;
 
 namespace StockLab.Core.Services;
 
@@ -69,6 +70,18 @@ public sealed class MarketOverviewService
         return client;
     }
 
+    /// <summary>
+    /// 按字节读取再按 UTF-8 解码：腾讯行情返回的 Content-Type 里 charset 不合法，
+    /// 直接用 GetStringAsync 会抛 InvalidOperationException（导致指数一直取不到）。
+    /// </summary>
+    private static async Task<string> GetUtf8TextAsync(string url, CancellationToken cancellationToken)
+    {
+        using var response = await Http.GetAsync(url, cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        return Encoding.UTF8.GetString(bytes);
+    }
+
     /// <summary>取指数（上证 / 深成 / 创业板 / 科创50 / 深证综指）。</summary>
     public async Task<IReadOnlyList<IndexQuote>> FetchIndicesAsync(CancellationToken cancellationToken = default)
     {
@@ -76,15 +89,16 @@ public sealed class MarketOverviewService
 
         try
         {
-            var text = await Http.GetStringAsync($"https://sqt.gtimg.cn/utf8/q={ids}", cancellationToken).ConfigureAwait(false);
+            var text = await GetUtf8TextAsync($"https://sqt.gtimg.cn/utf8/q={ids}", cancellationToken).ConfigureAwait(false);
             return ParseIndices(text);
         }
         catch (OperationCanceledException)
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            System.Console.WriteLine("[idx] fetch failed: " + ex.GetType().Name + " " + ex.Message);
             return Array.Empty<IndexQuote>();
         }
     }
@@ -149,7 +163,7 @@ public sealed class MarketOverviewService
 
         try
         {
-            var text = await Http.GetStringAsync($"https://sqt.gtimg.cn/utf8/q={ids}", cancellationToken).ConfigureAwait(false);
+            var text = await GetUtf8TextAsync($"https://sqt.gtimg.cn/utf8/q={ids}", cancellationToken).ConfigureAwait(false);
 
             foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {

@@ -27,3 +27,19 @@ docs/images/generated/
 ## OS
 Thumbs.db
 .DS_Store
+
+# 安卓签名密钥（个人自用，不入库）
+keystore/*.jks
+keystore/keystore-secrets.txt
+
+keystore/signing.props
+dist/
+
+# 桌面绿色版自动更新缓存与旧版本备份（位于程序目录同级，不随仓库分发）
+.stocklab-updates/
+*.old-20*/
+
+# 本地解决方案备份与调试截图（不发布）
+*.sln.bak
+docs/images/tmp-*
+docs/images/dbg-*

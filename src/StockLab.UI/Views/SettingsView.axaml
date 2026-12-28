@@ -12,20 +12,130 @@
              FontFamily="{DynamicResource FontUI}"
              mc:Ignorable="d">
 
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="24,18,24,28" Spacing="13" MaxWidth="1180" HorizontalAlignment="Left">
+    <ScrollViewer x:Name="SettingsScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Grid x:Name="SettingsRoot"
+              Margin="16,14,16,28"
+              ColumnDefinitions="*,18,*"
+              MaxWidth="1320"
+              HorizontalAlignment="Center">
+            <StackPanel x:Name="SettingsLeft" Grid.Column="0" Spacing="13">
 
-            <TextBlock FontSize="20"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource BrushText}"
-                       Text="设置" />
-            <TextBlock FontSize="11.5"
-                       Foreground="{DynamicResource BrushTextMuted}"
-                       Text="快捷键、数据源优先级与外观；改动即时生效并写入配置。"
-                       TextWrapping="Wrap" />
-
-            <!--  ====================  快捷键  ====================  -->
+            <!--  ====================  外观  ====================  -->
             <Border Classes="Card">
+                <StackPanel Spacing="11">
+                    <TextBlock Classes="SectionTitle" Text="外观" />
+                    <TextBlock Classes="FieldHint"
+                               Text="跟随系统会随手机 / 电脑的深浅色模式自动切换，也可以固定成深色或浅色。"
+                               TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Height="36" Padding="18,0" Classes="ThemePick"
+                                Classes.active="{Binding ThemeIsSystem}"
+                                Click="OnThemeSystemClick" Content="跟随系统"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                        <Button Height="36" Padding="18,0" Classes="ThemePick"
+                                Classes.active="{Binding ThemeIsDark}"
+                                Click="OnThemeDarkClick" Content="深色"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                        <Button Height="36" Padding="18,0" Classes="ThemePick"
+                                Classes.active="{Binding ThemeIsLight}"
+                                Click="OnThemeLightClick" Content="浅色"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                        <TextBlock VerticalAlignment="Center" FontSize="11"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="{Binding ThemeModeText, StringFormat='当前：{0}'}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!--  ====================  版本更新（GitHub Releases）  ====================  -->
+            <Border x:Name="UpdateCard" Classes="Card" IsVisible="{Binding IsUpdateSupported}">
+                <StackPanel Spacing="9">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Classes="SectionTitle" Text="版本更新" />
+                        <TextBlock Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="{Binding UpdateCurrentVersionText}" />
+                    </Grid>
+                    <TextBlock Classes="FieldHint"
+                               Text="从 GitHub Releases 检查新版本（无需自建服务器）。下载后先校验 SHA-256，再自动重启替换程序文件；Settings 与 Logs 会保留。"
+                               TextWrapping="Wrap" />
+                    <TextBlock FontSize="11.5"
+                               Foreground="{Binding UpdateStatusBrush}"
+                               Text="{Binding UpdateStatusText}"
+                               TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Height="34"
+                                Padding="16,0"
+                                Classes="Primary"
+                                FontSize="11.5"
+                                IsEnabled="{Binding CanRunUpdateAction}"
+                                Click="OnUpdateActionClick"
+                                Content="{Binding UpdateActionText}"
+                                HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center" />
+                        <Button Height="34"
+                                Padding="16,0"
+                                Classes="Ghost"
+                                FontSize="11.5"
+                                Click="OnUpdateReleasesClick"
+                                Content="打开发布页"
+                                HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock FontSize="10"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               Text="绿色版请解压到有写入权限的文件夹；开发构建或网络无法访问 GitHub 时，用「打开发布页」手动下载完整 zip。"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!--  ====================  新手说明  ====================  -->
+            <Border Classes="Card">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="SectionTitle" Text="新手说明" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <StackPanel Spacing="4">
+                            <TextBlock FontSize="12.5"
+                                       Foreground="{DynamicResource BrushText}"
+                                       Text="在参数旁显示「看什么、影响什么」的小字说明"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Classes="FieldHint"
+                                       Text="覆盖因子诊断、MACD / RSI / ADX、均线、ATR、偏离率、夏普、风险指标等。默认打开；关闭后这些说明文字会全部隐藏，只保留参数与数据。"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch Grid.Column="1"
+                                      VerticalAlignment="Center"
+                                      IsChecked="{Binding ShowHelpHints, Mode=TwoWay}"
+                                      OnContent="开"
+                                      OffContent="关"
+                                      ToolTip.Tip="默认打开；切换后立即生效并保存到配置文件" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!--  ====================  数据备份  ====================  -->
+            <Border Classes="Card">
+                <StackPanel Spacing="11">
+                    <TextBlock Classes="SectionTitle" Text="数据备份" />
+                    <TextBlock Classes="FieldHint"
+                               Text="配置存在本机应用目录里，换手机或重装前先导出；导入会覆盖当前配置。"
+                               TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Height="34" Padding="16,0" Classes="Ghost" FontSize="11.5"
+                                Click="OnExportClick" Content="导出配置"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                        <Button Height="34" Padding="16,0" Classes="Ghost" FontSize="11.5"
+                                Click="OnImportClick" Content="导入配置"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                        <TextBlock VerticalAlignment="Center" FontSize="11"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   Text="{Binding DataTransferStatus}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <Border x:Name="HotkeyCard" Classes="Card">
                 <StackPanel Spacing="11">
                     <TextBlock Classes="SectionTitle" Text="快捷键" />
                     <TextBlock Classes="FieldHint"
@@ -67,6 +177,9 @@
                 </StackPanel>
             </Border>
 
+            </StackPanel>
+
+            <StackPanel x:Name="SettingsRight" Grid.Column="2" Spacing="13">
             <!--  ====================  实时行情源优先级  ====================  -->
             <Border Classes="Card">
                 <StackPanel Spacing="9">
@@ -163,79 +276,11 @@
                 </StackPanel>
             </Border>
 
-            <!--  ====================  AI 分析  ====================  -->
-            <Border Classes="Card">
-                <StackPanel Spacing="11">
-                    <TextBlock Classes="SectionTitle" Text="AI 分析（DeepSeek / 豆包 / 千问 / Ollama）" />
-                    <TextBlock Classes="FieldHint"
-                               Text="填好接口地址、Key 与模型名后即可在持仓页点「AI 分析持仓」。豆包用火山方舟的模型名（ep- 开头或 doubao- 开头），Ollama 本地可留空 Key。OpenCode 的地址是 https://opencode.ai/inference/openai/v1（不是 /zen/...），且免费模型（-free）只对 OpenCode 客户端开放。"
-                               TextWrapping="Wrap" />
-                    <Grid ColumnDefinitions="240,Auto,*,Auto" ColumnSpacing="10">
-                        <ComboBox Height="34"
-                                  ItemsSource="{Binding AiProviders}"
-                                  SelectedItem="{Binding SelectedAi, Mode=TwoWay}"
-                                  VerticalContentAlignment="Center">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="models:AiProviderSetting">
-                                    <TextBlock Text="{Binding Name}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                            <Button Height="34" Padding="14,0" Classes="Primary" Command="{Binding SaveAiCommand}" Content="保存" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
-                            <Button Height="34" Padding="14,0" Classes="Ghost" Command="{Binding AddAiProviderCommand}" Content="新增厂家" FontSize="11.5" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="添加一个自定义 OpenAI 兼容厂家" />
-                            <Button Height="34" Padding="14,0" Classes="Ghost" Command="{Binding RemoveAiProviderCommand}" Content="删除" FontSize="11.5" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
-                            <Button Height="34" Padding="14,0" Classes="Ghost" Command="{Binding TestAiConnectionCommand}" Content="测试连接" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
-                        </StackPanel>
-                        <TextBlock Grid.Column="2"
-                                   VerticalAlignment="Center"
-                                   FontSize="11"
-                                   Foreground="{DynamicResource BrushTextMuted}"
-                                   MaxWidth="360"
-                                   Text="{Binding AiStatus}"
-                                   TextTrimming="CharacterEllipsis" />
-                    </Grid>
-                    <StackPanel Spacing="5">
-                        <TextBlock Classes="FieldLabel" Text="厂家名称（可自定义）" />
-                        <TextBox Height="32" Text="{Binding AiProviderName, Mode=TwoWay}" Watermark="例如：月之暗面 / 智谱 / 自建网关" />
-                    </StackPanel>
-                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                        <StackPanel Spacing="5">
-                            <TextBlock Classes="FieldLabel" Text="接口地址（BaseUrl）" />
-                            <TextBox Height="32" Text="{Binding AiBaseUrl, Mode=TwoWay}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="5">
-                            <TextBlock Classes="FieldLabel" Text="模型名" />
-                            <TextBox Height="32" Text="{Binding AiModel, Mode=TwoWay}" />
-                        </StackPanel>
-                    </Grid>
-                    <Grid ColumnDefinitions="220,*" ColumnSpacing="12">
-                        <StackPanel Spacing="5">
-                            <TextBlock Classes="FieldLabel" Text="认证方式" />
-                            <ComboBox Height="32"
-                                      ItemsSource="{Binding AuthModes}"
-                                      SelectedItem="{Binding AiAuthMode, Mode=TwoWay}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="5">
-                            <TextBlock Classes="FieldLabel" Text="API Key（仅保存在本机配置文件）" />
-                            <TextBox Height="32"
-                                     PasswordChar="*"
-                                     Text="{Binding AiApiKey, Mode=TwoWay}" />
-                        </StackPanel>
-                    </Grid>
-                    <StackPanel Spacing="5">
-                        <TextBlock Classes="FieldLabel" Text="自定义请求头（可选，每行 Name: value）" />
-                        <TextBox Height="56"
-                                 AcceptsReturn="True"
-                                 TextWrapping="Wrap"
-                                 Text="{Binding AiHeaders, Mode=TwoWay}" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
             <TextBlock FontSize="10.5"
                        Foreground="{DynamicResource BrushTextMuted}"
-                       Text="提示：页面卡片的排序与显隐在「持仓总览」右上角的「自定义」里；主题切换在窗口顶栏。"
+                       Text="提示：页面卡片的排序与显隐在「持仓总览」的「自定义」里；主题切换在顶部栏或左侧导航底部。"
                        TextWrapping="Wrap" />
-        </StackPanel>
+            </StackPanel>
+        </Grid>
     </ScrollViewer>
 </UserControl>

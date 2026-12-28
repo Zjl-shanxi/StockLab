@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Android 12+ 的系统启动画面：品牌底色 + 应用图标（点击后立即出现，等 Avalonia 第一帧接管） -->
+  <style name="MyTheme.NoActionBar" parent="Theme.AppCompat.NoActionBar">
+    <item name="android:windowBackground">@drawable/splash_layer</item>
+    <item name="android:statusBarColor">@color/splash_background</item>
+    <item name="android:navigationBarColor">@color/splash_background</item>
+    <item name="windowActionBar">false</item>
+    <item name="windowNoTitle">true</item>
+    <item name="android:windowSplashScreenBackground">@color/splash_background</item>
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/icon</item>
+  </style>
+</resources>

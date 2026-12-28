@@ -11,6 +11,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using StockLab.UI.ViewModels;
 
 namespace StockLab.UI.Views;
@@ -25,16 +27,401 @@ public partial class PortfolioView : UserControl
 
     private bool _compact;
 
+    private bool _isNarrow;
+    private bool _sidebarOpened;
+
+    private bool _phoneLayout;
+
+    private UniformGrid? _kpiPanel;
+
+    private UniformGrid? _bookStatsPanel;
+
+    private UniformGrid? _riskStatsPanel;
+
+    private UniformGrid? _factorStatsPanel;
+
+    private DispatcherTimer? _scrollIdleTimer;
+
+    private static readonly string[] AnalysisTabs = { "factor", "risk", "detail", "book", "sector", "space", "research" };
+
+    private string _analysisTab = "detail";
+
+    /// <summary>窄屏阈值：小于此宽度把左侧维护栏折叠成抽屉。</summary>
+    private const double NarrowWidth = 920;
+
+    /// <inheritdoc />
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        UpdateResponsive(e.NewSize.Width);
+        ApplyPhoneLayout(e.NewSize.Width);
+    }
+
+    /// <summary>窄屏（手机 / 平板竖屏）时左栏折叠为覆盖式抽屉，卡片单列自适应。</summary>
+    private void UpdateResponsive(double width)
+    {
+        if (width <= 0)
+        {
+            return;
+        }
+
+        var narrow = width < NarrowWidth;
+        if (narrow == _isNarrow)
+        {
+            return;
+        }
+
+        _isNarrow = narrow;
+
+        if (narrow)
+        {
+            Root.ColumnDefinitions = new ColumnDefinitions("*");
+            SidePanel.Width = Math.Min(340, width * 0.86);
+            SidePanel.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+            SidePanel.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
+            SidePanel.ZIndex = 20;
+            SidePanel.IsVisible = false;
+            SidePanel.BoxShadow = Avalonia.Media.BoxShadows.Parse("0 0 28 0 #99000000");
+            SidebarToggle.IsVisible = true;
+            _sidebarOpened = false;
+        }
+        else
+        {
+            Root.ColumnDefinitions = new ColumnDefinitions("352,*");
+            SidePanel.Width = double.NaN;
+            SidePanel.ZIndex = 0;
+            SidePanel.BoxShadow = default;
+            SidePanel.IsVisible = true;
+            SidebarToggle.IsVisible = false;
+            _sidebarOpened = false;
+        }
+    }
+
+    /// <summary>窄屏抽屉开关。</summary>
+    private void OnSidebarToggleClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_isNarrow)
+        {
+            return;
+        }
+
+        _sidebarOpened = !_sidebarOpened;
+        SidePanel.IsVisible = _sidebarOpened;
+        SidebarToggle.Content = _sidebarOpened ? "☰ 收起" : "☰ 面板";
+    }
+
+    /// <summary>手机悬浮「＋」：打开左侧编辑抽屉。</summary>
+    private void OnMobileAddClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_isNarrow)
+        {
+            return;
+        }
+
+        _sidebarOpened = true;
+        SidePanel.IsVisible = true;
+        SidebarToggle.Content = "☰ 收起";
+    }
+
+    /// <summary>大屏 / 浮窗是桌面宿主能力；手机（单视图宿主）隐藏按钮而不是点了没反应。</summary>
+    private void UpdateDesktopOnlyActions()
+    {
+        var desktop = TopLevel.GetTopLevel(this) is Window;
+        ScreenActionButton.IsVisible = desktop;
+        FloatingActionButton.IsVisible = desktop;
+    }
+
+    /// <summary>
+    /// 手机 / 窄屏重排：摘要动作改到下一行，KPI 从 3 列变 2 列，盘口统计从 4 列变 2 列。
+    /// 宽屏保持原来的桌面布局。
+    /// </summary>
+    private void ApplyPhoneLayout(double width)
+    {
+        if (width <= 0)
+        {
+            return;
+        }
+
+        _kpiPanel ??= this.GetVisualDescendants().OfType<UniformGrid>().FirstOrDefault(g => g.Name == "KpiPanel");
+        _bookStatsPanel ??= this.GetVisualDescendants().OfType<UniformGrid>().FirstOrDefault(g => g.Name == "BookStatsPanel");
+        _riskStatsPanel ??= this.GetVisualDescendants().OfType<UniformGrid>().FirstOrDefault(g => g.Name == "RiskStatsPanel");
+        _factorStatsPanel ??= this.GetVisualDescendants().OfType<UniformGrid>().FirstOrDefault(g => g.Name == "FactorStatsPanel");
+        var phone = width < 720d;
+        if (_kpiPanel is not null)
+        {
+            _kpiPanel.Columns = phone ? 2 : 3;
+        }
+
+        if (_bookStatsPanel is not null)
+        {
+            _bookStatsPanel.Columns = phone ? 2 : 4;
+        }
+
+        // 风险指标 / 因子摘要：手机 2 列、桌面 3 列（以前是 WrapPanel + MinWidth，窄屏会掉成一列、半屏空白）
+        if (_riskStatsPanel is not null)
+        {
+            _riskStatsPanel.Columns = phone ? 2 : 3;
+        }
+
+        if (_factorStatsPanel is not null)
+        {
+            _factorStatsPanel.Columns = phone ? 2 : 3;
+        }
+
+        MobileAddButton.IsVisible = phone;
+        HoldingsHint.IsVisible = !phone;
+        SectorSummaryHost.IsVisible = !phone;
+        LayoutEditorPanel.Width = phone ? Math.Min(380d, Math.Max(280d, width - 24d)) : 380d;
+        if (_phoneLayout == phone)
+        {
+            return;
+        }
+
+        _phoneLayout = phone;
+        if (phone)
+        {
+            HeroGrid.ColumnDefinitions = new ColumnDefinitions("*");
+            HeroGrid.RowDefinitions = new RowDefinitions("Auto,Auto");
+            Grid.SetColumn(HeroActions, 0);
+            Grid.SetRow(HeroActions, 1);
+            HeroActions.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+            HeroActions.Margin = new Thickness(0, 10, 0, 0);
+            HeroActionPanel.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+            HeroUpdatedText.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+
+            DetailHeaderGrid.ColumnDefinitions = new ColumnDefinitions("*");
+            DetailHeaderGrid.RowDefinitions = new RowDefinitions("Auto,Auto");
+            Grid.SetColumn(DetailActions, 0);
+            Grid.SetRow(DetailActions, 1);
+            DetailActions.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+            DetailActions.Margin = new Thickness(0, 8, 0, 0);
+
+            DetailFilterGrid.ColumnDefinitions = new ColumnDefinitions("*");
+            DetailFilterGrid.RowDefinitions = new RowDefinitions("Auto,Auto");
+            Grid.SetColumn(DetailMaHost, 0);
+            Grid.SetRow(DetailMaHost, 1);
+            DetailMaHost.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+            DetailMaHost.Margin = new Thickness(0, 6, 0, 0);
+        }
+        else
+        {
+            HeroGrid.ColumnDefinitions = new ColumnDefinitions("*,Auto");
+            HeroGrid.RowDefinitions = new RowDefinitions("Auto");
+            Grid.SetColumn(HeroActions, 1);
+            Grid.SetRow(HeroActions, 0);
+            HeroActions.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+            HeroActions.Margin = new Thickness(0);
+            HeroActionPanel.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+            HeroUpdatedText.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+
+            DetailHeaderGrid.ColumnDefinitions = new ColumnDefinitions("*,Auto");
+            DetailHeaderGrid.RowDefinitions = new RowDefinitions("Auto");
+            Grid.SetColumn(DetailActions, 1);
+            Grid.SetRow(DetailActions, 0);
+            DetailActions.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+            DetailActions.Margin = new Thickness(0);
+
+            DetailFilterGrid.ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto");
+            DetailFilterGrid.RowDefinitions = new RowDefinitions("Auto");
+            Grid.SetColumn(DetailMaHost, 2);
+            Grid.SetRow(DetailMaHost, 0);
+            DetailMaHost.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+            DetailMaHost.Margin = new Thickness(0);
+        }
+    }
+
+    /// <summary>滚动时冻结行情重绘，停手 320ms 后补刷，避免手机滚动掉帧。</summary>
+    private void HookMobileScrolling()
+    {
+        if (ContentScroll is null)
+        {
+            return;
+        }
+
+        ContentScroll.ScrollChanged += (_, _) =>
+        {
+            if (DataContext is not PortfolioViewModel vm)
+            {
+                return;
+            }
+
+            vm.SetUserScrolling(true);
+            if (_scrollIdleTimer is null)
+            {
+                _scrollIdleTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(320) };
+                _scrollIdleTimer.Tick += (_, _) =>
+                {
+                    _scrollIdleTimer?.Stop();
+                    if (DataContext is PortfolioViewModel viewModel)
+                    {
+                        viewModel.SetUserScrolling(false);
+                    }
+                };
+            }
+
+            _scrollIdleTimer.Stop();
+            _scrollIdleTimer.Start();
+        };
+        Common.ScrollFling.Attach(ContentScroll);
+    }
+
     public PortfolioView()
     {
         InitializeComponent();
+        SelectAnalysisTab(_analysisTab);
         SizeChanged += (_, e) => ApplyLayout(e.NewSize.Width);
         Loaded += (_, _) =>
         {
             HookCardLayout();
             HookChartView();
+            ApplyPhoneLayout(Bounds.Width);
+            UpdateDesktopOnlyActions();
+        };
+        LayoutUpdated += (_, _) =>
+        {
+            if (_kpiPanel is null || _bookStatsPanel is null
+                || _riskStatsPanel is null || _factorStatsPanel is null)
+            {
+                ApplyPhoneLayout(Bounds.Width);
+            }
         };
         DataContextChanged += (_, _) => HookCardLayout();
+        HookScrollKeeper();
+        HookMobileScrolling();
+    }
+
+    private void OnAnalysisTabClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string id })
+        {
+            SelectAnalysisTab(id);
+        }
+    }
+
+    /// <summary>切换分析面板的 Tab；只显示当前页，减少页面高度。</summary>
+    private void SelectAnalysisTab(string id)
+    {
+        if (Array.IndexOf(AnalysisTabs, id) < 0)
+        {
+            return;
+        }
+
+        _analysisTab = id;
+        foreach (var tab in AnalysisTabs)
+        {
+            var pane = this.FindControl<Control>("AnalysisPane_" + tab);
+            if (pane is not null)
+            {
+                pane.IsVisible = tab == id;
+            }
+
+            var button = this.FindControl<Button>("AnalysisTab_" + tab);
+            if (button is not null)
+            {
+                button.Classes.Set("active", tab == id);
+            }
+        }
+
+        // 隐藏的 ItemsControl 可能在首次切入时才生成统计面板，这里重新应用一次列数
+        ApplyPhoneLayout(Bounds.Width);
+    }
+
+    private double _keepOffsetY;
+
+    private DateTime _userScrollAt = DateTime.MinValue;
+
+    private bool _applyingOffset;
+
+    /// <summary>
+    /// 记住用户停留的滚动位置：截图 / 切窗口 / 内容重排后如果被莫名顶回顶部，就还原回去。
+    /// 用户自己滚到顶部（1.2 秒内有滚轮 / 按键 / 拖动）时不做还原。
+    /// </summary>
+    private void HookScrollKeeper()
+    {
+        if (ContentScroll is null)
+        {
+            return;
+        }
+
+        ContentScroll.ScrollChanged += (_, _) =>
+        {
+            if (_applyingOffset)
+            {
+                return;
+            }
+
+            var extent = ContentScroll.Extent.Height;
+            var viewport = ContentScroll.Viewport.Height;
+            if (extent <= viewport + 2)
+            {
+                return;   // 内容还没成形，不记这个位置
+            }
+
+            var y = ContentScroll.Offset.Y;
+
+            // 用户还没主动滚动过：任何「自己滚走」都当启动噪声，钉回顶部
+            if (_userScrollAt == DateTime.MinValue)
+            {
+                if (y > 1)
+                {
+                    _applyingOffset = true;
+                    ContentScroll.Offset = new Vector(0, 0);
+                    _applyingOffset = false;
+                    return;
+                }
+
+                _keepOffsetY = 0;
+                return;
+            }
+
+            if (y > 1)
+            {
+                _keepOffsetY = y;
+                return;
+            }
+
+            if (DateTime.Now - _userScrollAt < TimeSpan.FromSeconds(1.2))
+            {
+                _keepOffsetY = 0;
+                return;
+            }
+
+            RestoreOffset();
+        };
+
+        ContentScroll.PointerWheelChanged += (_, _) => _userScrollAt = DateTime.Now;
+        ContentScroll.PointerPressed += (_, _) => _userScrollAt = DateTime.Now;
+        ContentScroll.KeyDown += (_, _) => _userScrollAt = DateTime.Now;
+    }
+
+    /// <summary>把滚动位置还回去（延后到布局完成，避免被再次钳到 0）。</summary>
+    private void RestoreOffset()
+    {
+        if (ContentScroll is null || _keepOffsetY <= 1)
+        {
+            return;
+        }
+
+        var target = _keepOffsetY;
+        Avalonia.Threading.Dispatcher.UIThread.Post(
+            () =>
+            {
+                if (ContentScroll is null)
+                {
+                    return;
+                }
+
+                var max = Math.Max(0, ContentScroll.Extent.Height - ContentScroll.Viewport.Height);
+                if (max < 1)
+                {
+                    return;
+                }
+
+                _applyingOffset = true;
+                ContentScroll.Offset = new Vector(0, Math.Min(target, max));
+                _applyingOffset = false;
+            },
+            Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     private void ApplyLayout(double width)
@@ -135,15 +522,16 @@ public partial class PortfolioView : UserControl
     }
     // ==================== 自定义布局：卡片排序与显隐 ====================
 
-    private static readonly string[] LeftCardIds = { "edit", "deviation", "fields", "quote" };
+    private Dictionary<string, Control>? _leftCards;
 
-    private static readonly string[] RightCardIds = { "header", "kpi", "table", "watch", "risk", "book", "limitup", "research", "sector", "detail" };
-
-    private List<Control>? _leftCards;
-
-    private List<Control>? _rightCards;
+    private Dictionary<string, Control>? _rightCards;
+    private List<Control>? _leftOriginal;
+    private List<Control>? _rightOriginal;
 
     private PortfolioViewModel? _layoutVm;
+
+    /// <summary>上一次应用的布局签名：相同就不重建卡片，避免滚动位置被清空。</summary>
+    private string _cardSignature = string.Empty;
 
     /// <summary>订阅视图模型的布局变更（重复调用安全）。</summary>
     private void HookCardLayout()
@@ -170,19 +558,63 @@ public partial class PortfolioView : UserControl
             return;
         }
 
-        _leftCards ??= LeftHost.Children.ToList();
-        _rightCards ??= WidgetHost.Children.ToList();
+        // 布局没变化就不重建：重建会清空卡片，滚动条会被顶回顶部（截图 / 切窗口时尤其明显）
+        var signature = string.Join("|", _layoutVm.LayoutWidgets.Select(w => $"{w.Group}:{w.Id}:{w.Order}:{w.IsVisible}"));
+        if (signature == _cardSignature)
+        {
+            return;
+        }
 
-        ApplyCardGroup(_layoutVm, "左栏", LeftHost, _leftCards, LeftCardIds);
-        ApplyCardGroup(_layoutVm, "右栏", WidgetHost, _rightCards, RightCardIds);
+        _cardSignature = signature;
+        _leftCards ??= BuildCardMap(LeftHost);
+        _rightCards ??= BuildCardMap(WidgetHost);
+        _leftOriginal ??= LeftHost.Children.ToList();
+        _rightOriginal ??= WidgetHost.Children.ToList();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+        }, Avalonia.Threading.DispatcherPriority.Background);
+
+        var offset = ContentScroll?.Offset ?? default;
+
+        ApplyCardGroup(_layoutVm, "左栏", LeftHost, _leftCards, _leftOriginal);
+        ApplyCardGroup(_layoutVm, "右栏", WidgetHost, _rightCards, _rightOriginal);
+
+        // 重建后把滚动位置还回去（等布局跑完再设，否则会被立刻钳到 0）
+        if (offset.Y > 1 && ContentScroll is not null)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(
+                () =>
+                {
+                    if (ContentScroll is not null && Math.Abs(ContentScroll.Offset.Y - offset.Y) > 1)
+                    {
+                        ContentScroll.Offset = offset;
+                    }
+                },
+                Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+    }
+
+    /// <summary>把宿主里的卡片按 Tag（即布局 widget id）建索引。</summary>
+    private static Dictionary<string, Control> BuildCardMap(Panel host)
+    {
+        var map = new Dictionary<string, Control>(StringComparer.OrdinalIgnoreCase);
+        foreach (var child in host.Children)
+        {
+            if (child is Control control && control.Tag is string id && id.Length > 0 && !map.ContainsKey(id))
+            {
+                map[id] = control;
+            }
+        }
+
+        return map;
     }
 
     private static void ApplyCardGroup(
         PortfolioViewModel viewModel,
         string group,
         Panel host,
-        List<Control> cards,
-        string[] ids)
+        Dictionary<string, Control> cards,
+        List<Control> original)
     {
         var widgets = viewModel.LayoutWidgets.Where(w => w.Group == group).OrderBy(w => w.Order).ToList();
         if (widgets.Count == 0)
@@ -190,19 +622,52 @@ public partial class PortfolioView : UserControl
             return;
         }
 
-        host.Children.Clear();
-
+        // 按布局顺序排出要显示的卡片（隐藏的不占位）
+        var ordered = new List<Control>();
         foreach (var widget in widgets)
         {
-            var index = Array.IndexOf(ids, widget.Id);
-            if (index < 0 || index >= cards.Count)
+            if (!cards.TryGetValue(widget.Id, out var card))
             {
                 continue;
             }
 
-            var card = cards[index];
             card.IsVisible = widget.IsVisible;
-            host.Children.Add(card);
+            if (widget.IsVisible)
+            {
+                ordered.Add(card);
+            }
+        }
+
+        // 关键：只替换「带 Tag 的槽位」，没有 Tag 的子元素（头部、KPI 区等）保持原位，
+        // 否则每次重排都会把没打 Tag 的整块内容丢掉。
+        var result = new List<Control>(original.Count);
+        var next = 0;
+        foreach (var child in original)
+        {
+            if (child.Tag is string id && cards.ContainsKey(id))
+            {
+                if (next < ordered.Count)
+                {
+                    result.Add(ordered[next]);
+                    next++;
+                }
+            }
+            else
+            {
+                result.Add(child);
+            }
+        }
+
+        while (next < ordered.Count)
+        {
+            result.Add(ordered[next]);
+            next++;
+        }
+
+        host.Children.Clear();
+        foreach (var child in result)
+        {
+            host.Children.Add(child);
         }
     }
 
@@ -240,6 +705,21 @@ public partial class PortfolioView : UserControl
     /// </summary>
     private void OnInnerScrollWheel(object? sender, PointerWheelEventArgs e)
     {
+        if (sender is not ScrollViewer viewer)
+        {
+            return;
+        }
+
+        var atTop = viewer.Offset.Y <= 0.5;
+        var atBottom = viewer.Offset.Y >= viewer.Extent.Height - viewer.Viewport.Height - 0.5;
+        var up = e.Delta.Y > 0;
+
+        // 已经滚到边界 → 不吃事件，交给外层页面继续滚（滚动链）
+        if ((up && atTop) || (!up && atBottom))
+        {
+            return;
+        }
+
         e.Handled = true;
     }
     /// <summary>
@@ -263,50 +743,5 @@ public partial class PortfolioView : UserControl
         }
 
         e.Handled = true;
-    }
-    /// <summary>选择持仓截图 → 交给 AI 识别。</summary>
-    private async void OnImportImageClick(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is not PortfolioViewModel viewModel || TopLevel.GetTopLevel(this) is not { } top)
-        {
-            return;
-        }
-
-        try
-        {
-            var files = await top.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
-            {
-                Title = "选择持仓截图",
-                AllowMultiple = false,
-                FileTypeFilter = new[]
-                {
-                    new Avalonia.Platform.Storage.FilePickerFileType("图片")
-                    {
-                        Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp" },
-                    },
-                },
-            });
-
-            if (files.Count == 0)
-            {
-                return;
-            }
-
-            await using var stream = await files[0].OpenReadAsync();
-            using var memory = new System.IO.MemoryStream();
-            await stream.CopyToAsync(memory);
-
-            var name = files[0].Name ?? string.Empty;
-            var mime = name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
-                || name.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)
-                ? "image/jpeg"
-                : name.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? "image/webp" : "image/png";
-
-            await viewModel.ImportFromImageAsync(memory.ToArray(), mime);
-        }
-        catch (Exception ex)
-        {
-            Common.AppLog.Error("导入截图失败", ex);
-        }
     }
 }

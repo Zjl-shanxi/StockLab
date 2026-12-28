@@ -44,6 +44,8 @@ public sealed class EastmoneyLimitUpSource
     /// <summary>抓当日涨停梯队与断板。</summary>
     public async Task<LimitUpSnapshot> FetchAsync(DateOnly? date = null, CancellationToken cancellationToken = default)
     {
+        // 每次请求重新开始记录错误，便于调用方区分「休市无数据」与「网络失败」。
+        LastError = null;
         var day = date ?? DateOnly.FromDateTime(DateTime.Today);
         var tradeDate = day.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
 
@@ -59,26 +61,8 @@ public sealed class EastmoneyLimitUpSource
             return new LimitUpSnapshot { Date = tradeDate };
         }
 
-        var failedCodes = failed.Select(s => s.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // 天梯只放真正封住的票；炸板（断板）只计数，不混进梯队
         var stocks = up.ToList();
-        foreach (var item in failed)
-        {
-            if (!failedCodes.Contains(item.Code))
-            {
-                continue;
-            }
-
-            stocks.Add(new LimitUpStock
-            {
-                Code = item.Code,
-                Name = item.Name,
-                Boards = Math.Max(1, item.Boards),
-                Sector = item.Sector,
-                SealTime = item.SealTime,
-                OpenTimes = item.OpenTimes,
-                IsFailed = true,
-            });
-        }
 
         var ladders = stocks
             .GroupBy(s => s.Boards)
@@ -95,6 +79,7 @@ public sealed class EastmoneyLimitUpSource
             Date = tradeDate,
             Total = up.Count,
             FailedTotal = failed.Count,
+            FailedStocks = failed.ToList(),
             Ladders = ladders,
         };
     }
@@ -159,6 +144,9 @@ public sealed class EastmoneyLimitUpSource
                     Name = name,
                     Boards = Math.Max(1, ToInt(item["lbc"])),
                     Sector = item["hybk"]?.GetValue<string>() ?? string.Empty,
+                    Fund = ToLong(item["fund"]),
+                    StatDays = ToInt(item["zttj"]?["days"]),
+                    StatCount = ToInt(item["zttj"]?["ct"]),
                     SealTime = sealTime,
                     OpenTimes = openTimes,
                     IsOneLine = sealRaw > 0 && sealRaw <= 93100 && openTimes == 0,
@@ -171,6 +159,16 @@ public sealed class EastmoneyLimitUpSource
         {
             return Array.Empty<LimitUpStock>();
         }
+    }
+
+    private static long ToLong(JsonNode? node)
+    {
+        if (node is null)
+        {
+            return 0;
+        }
+
+        return node is JsonValue value && value.TryGetValue<long>(out var number) ? number : 0L;
     }
 
     private static int ToInt(JsonNode? node)

@@ -19,16 +19,16 @@ namespace StockLab.UI.Common;
 /// </summary>
 public static class Palette
 {
-    public static readonly SolidColorBrush Text = new(Color.Parse("#E9EEF8"));
+    public static readonly SolidColorBrush Text = new(Color.Parse("#FAFAFA"));
 
-    public static readonly SolidColorBrush Secondary = new(Color.Parse("#97A4BA"));
+    public static readonly SolidColorBrush Secondary = new(Color.Parse("#D4D4D8"));
 
-    public static readonly SolidColorBrush Muted = new(Color.Parse("#63708A"));
+    public static readonly SolidColorBrush Muted = new(Color.Parse("#A1A1AA"));
 
-    public static readonly SolidColorBrush Accent = new(Color.Parse("#4C8DFF"));
+    public static readonly SolidColorBrush Accent = new(Color.Parse("#3B82F6"));
 
     /// <summary>强调色的浅背景，用于选中行 / 高亮块。</summary>
-    public static readonly SolidColorBrush AccentSoft = new(Color.Parse("#16233A"));
+    public static readonly SolidColorBrush AccentSoft = new(Color.Parse("#172554"));
 
     /// <summary>上涨 / 盈利（红）。</summary>
     public static readonly SolidColorBrush Up = new(Color.Parse("#FF5C6C"));
@@ -36,9 +36,9 @@ public static class Palette
     /// <summary>下跌 / 亏损（绿）。</summary>
     public static readonly SolidColorBrush Down = new(Color.Parse("#2BD9A0"));
 
-    public static readonly SolidColorBrush Warn = new(Color.Parse("#F5A524"));
+    public static readonly SolidColorBrush Warn = new(Color.Parse("#FBBF24"));
 
-    public static readonly SolidColorBrush Violet = new(Color.Parse("#9B6BFF"));
+    public static readonly SolidColorBrush Violet = new(Color.Parse("#A855F7"));
 
     /// <summary>当前是否黑夜主题。</summary>
     public static bool IsDark { get; private set; } = true;
@@ -51,14 +51,14 @@ public static class Palette
     {
         IsDark = isDark;
 
-        Text.Color = isDark ? Color.Parse("#E9EEF8") : Color.Parse("#17202E");
-        Secondary.Color = isDark ? Color.Parse("#97A4BA") : Color.Parse("#55627A");
-        Muted.Color = isDark ? Color.Parse("#63708A") : Color.Parse("#8494AC");
-        Accent.Color = isDark ? Color.Parse("#4C8DFF") : Color.Parse("#2F6BFF");
-        AccentSoft.Color = isDark ? Color.Parse("#16233A") : Color.Parse("#E7EFFF");
+        Text.Color = isDark ? Color.Parse("#FAFAFA") : Color.Parse("#09090B");
+        Secondary.Color = isDark ? Color.Parse("#D4D4D8") : Color.Parse("#3F3F46");
+        Muted.Color = isDark ? Color.Parse("#A1A1AA") : Color.Parse("#71717A");
+        Accent.Color = isDark ? Color.Parse("#3B82F6") : Color.Parse("#2563EB");
+        AccentSoft.Color = isDark ? Color.Parse("#172554") : Color.Parse("#EFF6FF");
         Up.Color = isDark ? Color.Parse("#FF5C6C") : Color.Parse("#E5484D");
         Down.Color = isDark ? Color.Parse("#2BD9A0") : Color.Parse("#12A594");
-        Warn.Color = isDark ? Color.Parse("#F5A524") : Color.Parse("#C77E10");
-        Violet.Color = isDark ? Color.Parse("#9B6BFF") : Color.Parse("#7C5CFF");
+        Warn.Color = isDark ? Color.Parse("#FBBF24") : Color.Parse("#F59E0B");
+        Violet.Color = isDark ? Color.Parse("#A855F7") : Color.Parse("#9333EA");
     }
 }

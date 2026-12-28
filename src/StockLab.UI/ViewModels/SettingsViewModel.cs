@@ -7,10 +7,12 @@
 //  ********************************************
 
 using System.Collections.ObjectModel;
+using System.Globalization;
 using Avalonia.Media;
 using StockLab.Core.Data;
 using StockLab.Core.Models;
 using StockLab.Core.Services;
+using StockLab.Core.Updates;
 using StockLab.UI.Common;
 
 namespace StockLab.UI.ViewModels;
@@ -34,43 +36,33 @@ public sealed class PriorityItem : ViewModelBase
 /// </summary>
 public sealed class SettingsViewModel : ViewModelBase
 {
+    private string? _themeMode;
+
     private readonly Func<AppSettings> _read;
     private readonly Action _save;
     private readonly Action<IReadOnlyList<string>> _applyRealtime;
-    private readonly Action _saveAi;
 
     private string _hotkeyText = string.Empty;
     private string _hotkeyStatus = string.Empty;
     private IBrush _hotkeyBrush = Palette.Secondary;
+    private bool _showHelpHints = true;
 
-    private readonly Func<AiSettings> _readAi;
-
-    private readonly AiChatService _ai = new();
-
-    private AiProviderSetting? _selectedAi;
-
-    private string _aiStatus = string.Empty;
-
-    private bool _isAiTesting;
+    private readonly GitHubReleasesUpdater? _updateService;
+    private UpdateInfo? _availableUpdate;
+    private PreparedUpdate? _preparedUpdate;
+    private bool _isUpdateBusy;
+    private string _updateStatusText = "尚未检查更新。";
+    private IBrush _updateStatusBrush = Palette.Secondary;
 
     public SettingsViewModel(
         Func<AppSettings> read,
         Action save,
-        Action<IReadOnlyList<string>> applyRealtime,
-        Func<AiSettings>? readAi = null,
-        Action? saveAi = null)
+        Action<IReadOnlyList<string>> applyRealtime)
     {
         _read = read;
         _save = save;
         _applyRealtime = applyRealtime;
-        _readAi = readAi ?? (() => new AiSettings());
-        _saveAi = saveAi ?? save;
-
-        TestAiCommand = new RelayCommand(_ => SaveAi());
-        AddAiProviderCommand = new RelayCommand(_ => AddAiProvider());
-        RemoveAiProviderCommand = new RelayCommand(_ => RemoveAiProvider());
-        SaveAiCommand = new RelayCommand(_ => SaveAi());
-        TestAiConnectionCommand = new AsyncRelayCommand(_ => TestAiAsync(), _ => !IsAiTesting);
+        _updateService = AppUpdates.Current;
 
         ApplyHotkeyCommand = new RelayCommand(_ => ApplyHotkey());
         MoveUpCommand = new RelayCommand(o => Move(o, -1));
@@ -78,129 +70,6 @@ public sealed class SettingsViewModel : ViewModelBase
         ResetPriorityCommand = new RelayCommand(_ => ResetPriority());
 
         Reload();
-    }
-
-    public RelayCommand AddAiProviderCommand { get; }
-
-    public RelayCommand RemoveAiProviderCommand { get; }
-
-    public RelayCommand TestAiCommand { get; }
-
-    public RelayCommand SaveAiCommand { get; }
-
-    public AsyncRelayCommand TestAiConnectionCommand { get; }
-
-    /// <summary>可选 AI 服务商。</summary>
-    public IReadOnlyList<AiProviderSetting> AiProviders => _readAi().Providers;
-
-    /// <summary>当前选中的服务商。</summary>
-    public AiProviderSetting? SelectedAi
-    {
-        get => _selectedAi ??= _readAi().Active;
-        set
-        {
-            if (SetProperty(ref _selectedAi, value) && value is not null)
-            {
-                _readAi().ActiveId = value.Id;
-                NotifyAiFieldsChanged();
-                AiStatus = "已切换：" + value.Name;
-            }
-        }
-    }
-
-    /// <summary>厂家名称（可自定义）。</summary>
-    public string AiProviderName
-    {
-        get => SelectedAi?.Name ?? string.Empty;
-        set
-        {
-            if (SelectedAi is { } p)
-            {
-                p.Name = value;
-                OnPropertyChanged();
-                NotifyProvidersChanged();
-            }
-        }
-    }
-
-    public string AiBaseUrl
-    {
-        get => SelectedAi?.BaseUrl ?? string.Empty;
-        set
-        {
-            if (SelectedAi is { } p)
-            {
-                p.BaseUrl = value;
-                OnPropertyChanged();
-            }
-        }
-    }
-
-    public string AiApiKey
-    {
-        get => SelectedAi?.ApiKey ?? string.Empty;
-        set
-        {
-            if (SelectedAi is { } p)
-            {
-                p.ApiKey = value;
-                OnPropertyChanged();
-            }
-        }
-    }
-
-    public string AiModel
-    {
-        get => SelectedAi?.Model ?? string.Empty;
-        set
-        {
-            if (SelectedAi is { } p)
-            {
-                p.Model = value;
-                OnPropertyChanged();
-            }
-        }
-    }
-
-    /// <summary>认证方式。</summary>
-    public IReadOnlyList<string> AuthModes { get; } = new[] { "bearer", "x-api-key", "both", "none" };
-
-    public string AiAuthMode
-    {
-        get => SelectedAi?.AuthMode ?? "bearer";
-        set
-        {
-            if (SelectedAi is { } p)
-            {
-                p.AuthMode = value;
-                OnPropertyChanged();
-            }
-        }
-    }
-
-    public string AiHeaders
-    {
-        get => SelectedAi?.Headers ?? string.Empty;
-        set
-        {
-            if (SelectedAi is { } p)
-            {
-                p.Headers = value;
-                OnPropertyChanged();
-            }
-        }
-    }
-
-    public string AiStatus
-    {
-        get => _aiStatus;
-        private set => SetProperty(ref _aiStatus, value);
-    }
-
-    public bool IsAiTesting
-    {
-        get => _isAiTesting;
-        private set => SetProperty(ref _isAiTesting, value);
     }
 
     public RelayCommand ApplyHotkeyCommand { get; }
@@ -218,10 +87,331 @@ public sealed class SettingsViewModel : ViewModelBase
     public ObservableCollection<PriorityItem> DailyPriority { get; } = new();
 
     /// <summary>热键文本，如 Ctrl+Alt+F。</summary>
+    private string _dataTransferStatus = string.Empty;
+
+    /// <summary>导出 / 导入结果提示。</summary>
+    public string DataTransferStatus
+    {
+        get => _dataTransferStatus;
+        private set => SetProperty(ref _dataTransferStatus, value);
+    }
+
+    /// <summary>供视图写入导出/导入结果。</summary>
+    public void SetDataTransferStatus(string text) => DataTransferStatus = text;
+    /// <summary>切换主题：system（跟随系统）/ dark / light，立即生效并写入配置。</summary>
+    public void SetTheme(string mode)
+    {
+        _themeMode = mode;
+        Common.ThemeManager.Apply(mode);
+        _save();
+        NotifyThemeChanged();
+    }
+
+    /// <summary>主题变化后刷新与外观相关的绑定（含选中态）。</summary>
+    public void NotifyThemeChanged()
+    {
+        OnPropertyChanged(nameof(ThemeModeText));
+        OnPropertyChanged(nameof(ThemeMode));
+        OnPropertyChanged(nameof(ThemeIsSystem));
+        OnPropertyChanged(nameof(ThemeIsDark));
+        OnPropertyChanged(nameof(ThemeIsLight));
+    }
+
+    /// <summary>当前主题模式原始值（system / dark / light），用于设置页选中态。</summary>
+    public string ThemeMode => (_themeMode ?? Common.ThemeManager.System).ToLowerInvariant();
+
+    /// <summary>是否「跟随系统」。</summary>
+    public bool ThemeIsSystem => ThemeMode is not ("dark" or "light");
+
+    /// <summary>是否固定深色。</summary>
+    public bool ThemeIsDark => ThemeMode == "dark";
+
+    /// <summary>是否固定浅色。</summary>
+    public bool ThemeIsLight => ThemeMode == "light";
+    /// <summary>当前主题的中文描述（用于设置页显示）。</summary>
+    public string ThemeModeText => ThemeMode switch
+    {
+        "dark" => "深色",
+        "light" => "浅色",
+        _ => "跟随系统",
+    };
     public string HotkeyText
     {
         get => _hotkeyText;
         set => SetProperty(ref _hotkeyText, value);
+    }
+
+    /// <summary>是否显示参数旁的新手说明（默认打开）；切换后立即生效并保存配置。</summary>
+    public bool ShowHelpHints
+    {
+        get => _showHelpHints;
+        set
+        {
+            if (SetProperty(ref _showHelpHints, value))
+            {
+                _save();
+            }
+        }
+    }
+
+    // ==================== GitHub Releases 更新 ====================
+
+    /// <summary>桌面宿主注册了更新服务时，设置页才显示更新卡片（安卓 / Web 自动隐藏）。</summary>
+    public bool IsUpdateSupported => _updateService is not null;
+
+    /// <summary>当前版本，例如「当前 v1.0.0」。</summary>
+    public string UpdateCurrentVersionText => _updateService is null ? string.Empty : "当前 v" + _updateService.CurrentVersion;
+
+    /// <summary>检查 / 下载 / 校验 / 准备安装的状态说明。</summary>
+    public string UpdateStatusText
+    {
+        get => _updateStatusText;
+        private set => SetProperty(ref _updateStatusText, value);
+    }
+
+    public IBrush UpdateStatusBrush
+    {
+        get => _updateStatusBrush;
+        private set => SetProperty(ref _updateStatusBrush, value);
+    }
+
+    /// <summary>主按钮是否可点（检查或下载期间禁用，避免重复启动安装程序）。</summary>
+    public bool CanRunUpdateAction => !_isUpdateBusy;
+
+    /// <summary>主按钮文字：检查更新 → 下载并更新到 vX → 重启并安装 vX。</summary>
+    public string UpdateActionText
+    {
+        get
+        {
+            if (_updateService is null) return "检查更新";
+            if (_isUpdateBusy)
+            {
+                return _availableUpdate is null ? "检查中…" : "正在更新…";
+            }
+
+            if (_preparedUpdate is not null) return $"重启并安装 v{_preparedUpdate.Update.Version}";
+            if (_availableUpdate is not null)
+            {
+                return _updateService.CanInstallInPlace
+                    ? $"下载并更新到 v{_availableUpdate.Version}"
+                    : "打开发布页下载";
+            }
+
+            return "检查更新";
+        }
+    }
+
+    /// <summary>向 GitHub Releases 查询 latest.json，比较版本；失败时在卡片内显示原因。</summary>
+    public async Task CheckForUpdatesAsync()
+    {
+        var service = _updateService;
+        if (service is null || _isUpdateBusy) return;
+
+        _isUpdateBusy = true;
+        NotifyUpdateStateChanged();
+        UpdateStatusText = "正在连接 GitHub Releases 检查更新…";
+        UpdateStatusBrush = Palette.Secondary;
+
+        try
+        {
+            var result = await service.CheckForUpdatesAsync();
+            if (!result.Success)
+            {
+                _availableUpdate = null;
+                _preparedUpdate = null;
+                UpdateStatusText = "检查更新失败：" + result.Message;
+                UpdateStatusBrush = Palette.Up;
+                return;
+            }
+
+            if (result.Update is { } available)
+            {
+                _availableUpdate = available;
+                _preparedUpdate = null;
+                UpdateStatusText = DescribeAvailableUpdate(service, available);
+                UpdateStatusBrush = Palette.Accent;
+            }
+            else
+            {
+                _availableUpdate = null;
+                _preparedUpdate = null;
+                UpdateStatusText = result.Message;
+                UpdateStatusBrush = Palette.Down;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("检查更新异常", ex);
+            UpdateStatusText = "检查更新失败：" + ex.Message;
+            UpdateStatusBrush = Palette.Up;
+        }
+        finally
+        {
+            _isUpdateBusy = false;
+            NotifyUpdateStateChanged();
+        }
+    }
+
+    /// <summary>主按钮：未检查则检查；发现新版本则下载校验并启动安装；已准备好则直接启动。</summary>
+    public async Task RunPrimaryUpdateActionAsync()
+    {
+        var service = _updateService;
+        if (service is null || _isUpdateBusy) return;
+
+        if (_preparedUpdate is null && _availableUpdate is null)
+        {
+            await CheckForUpdatesAsync();
+            return;
+        }
+
+        if (_preparedUpdate is null && _availableUpdate is not null && !service.CanInstallInPlace)
+        {
+            // 自动替换不可用（权限不足 / 开发构建）时给出确定的手动下载出口，不盲目尝试覆盖。
+            UpdateStatusText = service.InstallBlockedReason;
+            UpdateStatusBrush = Palette.Warn;
+            OpenUpdateReleases();
+            return;
+        }
+
+        _isUpdateBusy = true;
+        NotifyUpdateStateChanged();
+        var shutdown = false;
+
+        try
+        {
+            if (_preparedUpdate is null)
+            {
+                var update = _availableUpdate!;
+                UpdateStatusText = $"正在下载 v{update.Version}…";
+                UpdateStatusBrush = Palette.Secondary;
+                var progress = new Progress<UpdateProgress>(ApplyUpdateProgress);
+
+                var preparation = await service.DownloadAndPrepareUpdateAsync(update, progress);
+                if (!preparation.Success || preparation.Prepared is null)
+                {
+                    UpdateStatusText = "更新失败：" + preparation.Message;
+                    UpdateStatusBrush = Palette.Up;
+                    return;
+                }
+
+                _preparedUpdate = preparation.Prepared;
+                UpdateStatusText = "更新包已通过校验并解压，正在启动更新程序…";
+                UpdateStatusBrush = Palette.Down;
+                NotifyUpdateStateChanged();
+            }
+
+            var launch = await service.LaunchInstallerAsync(_preparedUpdate);
+            if (!launch.Started)
+            {
+                UpdateStatusText = "无法启动更新：" + launch.Message;
+                UpdateStatusBrush = Palette.Up;
+                return;
+            }
+
+            UpdateStatusText = launch.Message;
+            UpdateStatusBrush = Palette.Down;
+            shutdown = true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("执行更新异常", ex);
+            UpdateStatusText = "更新失败：" + ex.Message;
+            UpdateStatusBrush = Palette.Up;
+        }
+        finally
+        {
+            _isUpdateBusy = false;
+            NotifyUpdateStateChanged();
+            if (shutdown)
+            {
+                ScheduleDesktopShutdown();
+            }
+        }
+    }
+
+    /// <summary>打开发布页（优先当前新版本的 Release 页面，否则 Releases 列表）。</summary>
+    public void OpenUpdateReleases()
+    {
+        var service = _updateService;
+        if (service is null) return;
+
+        var url = _availableUpdate?.Manifest.ReleaseUrl;
+        if (string.IsNullOrWhiteSpace(url)) url = service.ReleasesPageUrl;
+
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = url,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("打开发布页失败", ex);
+            UpdateStatusText = "无法打开浏览器：" + ex.Message;
+            UpdateStatusBrush = Palette.Up;
+        }
+    }
+
+    private static string DescribeAvailableUpdate(GitHubReleasesUpdater service, UpdateInfo update)
+    {
+        var published = update.Manifest.PublishedAt is { } time
+            ? $"（发布于 {time.ToLocalTime():yyyy-MM-dd}）"
+            : string.Empty;
+        var text = $"发现新版本 v{update.Version}{published}。";
+        return service.CanInstallInPlace
+            ? text + "点击按钮下载并自动安装；应用会重启，Settings 与 Logs 保留。"
+            : text + " 当前目录不能自动安装：" + service.InstallBlockedReason;
+    }
+
+    private void ApplyUpdateProgress(UpdateProgress progress)
+    {
+        if (!_isUpdateBusy || _preparedUpdate is not null) return;
+
+        switch (progress.Stage)
+        {
+            case UpdateProgressStage.Downloading:
+            {
+                var percent = progress.TotalBytes > 0
+                    ? (int)Math.Clamp(progress.BytesReceived * 100L / progress.TotalBytes, 0L, 100L)
+                    : 0;
+                var received = (progress.BytesReceived / 1048576d).ToString("0.0", CultureInfo.InvariantCulture);
+                var total = (progress.TotalBytes / 1048576d).ToString("0.0", CultureInfo.InvariantCulture);
+                UpdateStatusText = $"正在下载 v{_availableUpdate?.Version}… {percent}%（{received} / {total} MB）";
+                UpdateStatusBrush = Palette.Secondary;
+                break;
+            }
+            case UpdateProgressStage.Verifying:
+                UpdateStatusText = "下载完成，正在校验 SHA-256…";
+                UpdateStatusBrush = Palette.Secondary;
+                break;
+            case UpdateProgressStage.Extracting:
+                UpdateStatusText = "校验通过，正在解压更新包…";
+                UpdateStatusBrush = Palette.Secondary;
+                break;
+            case UpdateProgressStage.Ready:
+                UpdateStatusText = "更新包已校验并解压，准备安装…";
+                UpdateStatusBrush = Palette.Down;
+                break;
+        }
+    }
+
+    private void NotifyUpdateStateChanged()
+    {
+        OnPropertyChanged(nameof(CanRunUpdateAction));
+        OnPropertyChanged(nameof(UpdateActionText));
+    }
+
+    private static void ScheduleDesktopShutdown()
+    {
+        if (Avalonia.Application.Current?.ApplicationLifetime is not Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            return;
+        }
+
+        // 先让本次更新的提示刷新一帧；后台更新脚本在等待当前 PID 退出后替换目录。
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => desktop.Shutdown());
     }
 
     public string HotkeyStatus
@@ -236,28 +426,12 @@ public sealed class SettingsViewModel : ViewModelBase
         private set => SetProperty(ref _hotkeyBrush, value);
     }
 
-    /// <summary>从配置重新载入。</summary>
-    /// <summary>通知所有 AI 字段刷新（切换厂家时用）。</summary>
-    private void NotifyAiFieldsChanged()
-    {
-        OnPropertyChanged(nameof(AiProviderName));
-        OnPropertyChanged(nameof(AiBaseUrl));
-        OnPropertyChanged(nameof(AiApiKey));
-        OnPropertyChanged(nameof(AiModel));
-        OnPropertyChanged(nameof(AiAuthMode));
-        OnPropertyChanged(nameof(AiHeaders));
-        OnPropertyChanged(nameof(AiProviders));
-        OnPropertyChanged(nameof(SelectedAi));
-    }
-
     public void Reload()
     {
         var settings = _read();
         HotkeyText = settings.HotkeyToggleFloat;
-
-        // 配置对象可能被整体替换过（首次载入 / 重新读取），这里重新指向当前实例
-        _selectedAi = _readAi().Active;
-        NotifyAiFieldsChanged();
+        _showHelpHints = settings.ShowHelpHints;
+        OnPropertyChanged(nameof(ShowHelpHints));
 
         BuildList(RealtimePriority, settings.RealtimePriority, realtime: true);
         BuildList(DailyPriority, settings.DailyPriority, realtime: false);
@@ -304,93 +478,6 @@ public sealed class SettingsViewModel : ViewModelBase
                     : id == "tencent-realtime" ? "腾讯财经 · 实时" : id),
                 Note = provider?.Note ?? string.Empty,
             });
-        }
-    }
-
-    private void NotifyProvidersChanged()
-    {
-        OnPropertyChanged(nameof(AiProviders));
-        OnPropertyChanged(nameof(SelectedAi));
-    }
-
-    /// <summary>新增一个自定义厂家。</summary>
-    private void AddAiProvider()
-    {
-        var settings = _readAi();
-        var index = settings.Providers.Count(p => p.Id.StartsWith("custom", StringComparison.OrdinalIgnoreCase)) + 1;
-        var provider = new AiProviderSetting
-        {
-            Id = "custom" + index,
-            Name = "自定义厂家 " + index,
-            BaseUrl = "https://",
-            Model = string.Empty,
-            MaxTokens = 1600,
-        };
-
-        settings.Providers.Add(provider);
-        settings.ActiveId = provider.Id;
-        _selectedAi = provider;
-        NotifyProvidersChanged();
-        OnPropertyChanged(nameof(AiProviderName));
-        OnPropertyChanged(nameof(AiBaseUrl));
-        OnPropertyChanged(nameof(AiApiKey));
-        OnPropertyChanged(nameof(AiModel));
-        SaveAi();
-    }
-
-    private void RemoveAiProvider()
-    {
-        if (SelectedAi is not { } provider || _readAi().Providers.Count <= 1)
-        {
-            return;
-        }
-
-        var settings = _readAi();
-        settings.Providers.Remove(provider);
-        settings.ActiveId = settings.Providers[0].Id;
-        _selectedAi = settings.Providers[0];
-        NotifyProvidersChanged();
-        OnPropertyChanged(nameof(AiProviderName));
-        OnPropertyChanged(nameof(AiBaseUrl));
-        OnPropertyChanged(nameof(AiApiKey));
-        OnPropertyChanged(nameof(AiModel));
-        SaveAi();
-    }
-
-    private void SaveAi()
-    {
-        if (SelectedAi is null)
-        {
-            return;
-        }
-
-        var settings = _readAi();
-        settings.MergeDefaults();
-        settings.ActiveId = SelectedAi.Id;
-        _saveAi();
-        AiStatus = $"已保存：{SelectedAi.Name} · {SelectedAi.Model} · {SelectedAi.BaseUrl}";
-    }
-
-    private async Task TestAiAsync()
-    {
-        if (SelectedAi is not { } provider)
-        {
-            return;
-        }
-
-        SaveAi();
-        IsAiTesting = true;
-        AiStatus = "正在测试 " + provider.Name + " …";
-        try
-        {
-            var result = await _ai.TestAsync(provider).ConfigureAwait(true);
-            AiStatus = result.Ok
-                ? $"连接成功（{result.LatencyMs}ms）：{result.Text.Trim()}"
-                : "连接失败：" + result.Error;
-        }
-        finally
-        {
-            IsAiTesting = false;
         }
     }
 

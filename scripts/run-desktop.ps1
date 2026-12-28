@@ -28,13 +28,15 @@ param(
     [switch]$NoLaunch
 )
 
+# 优先用本机的 .NET 10 SDK（Program Files 里只装了 8/9/11）
+$dotnet = if (Test-Path "D:\dotnet10\dotnet.exe") { "D:\dotnet10\dotnet.exe" } else { "dotnet" }
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$bin = Join-Path $root 'src\StockLab.Desktop\bin\Debug\net8.0'
-$exe = Join-Path $bin 'StockLab.Desktop.exe'
+$bin = Join-Path $root 'src\StockLab.Desktop\bin\Debug\net10.0'
+$exe = Join-Path $bin 'JaSeq 持仓统筹.exe'
 
 Write-Host '== 1/4 结束可能残留的旧实例 ==' -ForegroundColor Cyan
-Get-Process -Name 'StockLab.Desktop' -ErrorAction SilentlyContinue | ForEach-Object {
+Get-Process -Name 'JaSeq 持仓统筹' -ErrorAction SilentlyContinue | ForEach-Object {
     Write-Host "  关闭 PID $($_.Id)"
     $_ | Stop-Process -Force
 }
@@ -48,7 +50,7 @@ Write-Host '  已清理 src\**\obj（不删 bin、不删 Settings）'
 Write-Host '== 3/4 重新编译 ==' -ForegroundColor Cyan
 Push-Location $root
 try {
-    dotnet build (Join-Path $root 'src\StockLab.Desktop\StockLab.Desktop.csproj') -v minimal --nologo
+    & $dotnet build (Join-Path $root 'src\StockLab.Desktop\StockLab.Desktop.csproj') -v minimal --nologo
 }
 finally {
     Pop-Location

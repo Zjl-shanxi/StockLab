@@ -1,0 +1,236 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:StockLab.UI.ViewModels"
+             x:Class="StockLab.UI.Views.LadderView"
+             x:DataType="vm:PortfolioViewModel">
+
+    <ScrollViewer x:Name="ExportScroll" HorizontalScrollBarVisibility="Disabled">
+        <Border x:Name="ExportRoot" Background="{DynamicResource BrushBg}" Padding="18,14">
+        <StackPanel Spacing="14">
+
+            <!--  顶部统计：放大版  -->
+            <Border Background="{DynamicResource BrushPanel}" CornerRadius="14" Padding="18,14">
+                <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock FontSize="22" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource BrushText}"
+                                       Text="涨停复盘" />
+                            <TextBlock VerticalAlignment="Bottom" FontSize="11"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       Text="{Binding LadderStatus}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                            <Button Height="30" Padding="14,0" Classes="Primary" FontSize="12"
+                                    Command="{Binding RefreshLadderCommand}" Content="刷新天梯" />
+                            <Button Height="30" Padding="14,0" Classes="Ghost" FontSize="12"
+                                    Command="{Binding RefreshSectorsCommand}" Content="刷新板块" />
+                            <Button Height="30" Padding="14,0" Classes="Ghost" FontSize="12"
+                                    Click="OnExportClick" Content="保存图片（4K）" />
+                            <TextBlock x:Name="StatusText" VerticalAlignment="Center" FontSize="10.5"
+                                       Foreground="{DynamicResource BrushTextMuted}" Text="" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12">
+                        <Border Padding="16,12" Background="{DynamicResource BrushPanelSoft}" CornerRadius="12">
+                            <StackPanel Spacing="2">
+                                <TextBlock FontSize="30" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource BrushUp}" Text="{Binding LadderMaxText}" />
+                                <TextBlock FontSize="11" Foreground="{DynamicResource BrushTextMuted}" Text="最高连板" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="1" Padding="16,12" Background="{DynamicResource BrushPanelSoft}" CornerRadius="12">
+                            <StackPanel Spacing="2">
+                                <TextBlock FontSize="30" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource BrushText}" Text="{Binding LadderStockText}" />
+                                <TextBlock FontSize="11" Foreground="{DynamicResource BrushTextMuted}" Text="连板个股" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="2" Padding="16,12" Background="{DynamicResource BrushPanelSoft}" CornerRadius="12">
+                            <StackPanel Spacing="2">
+                                <TextBlock FontSize="30" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource BrushText}" Text="{Binding LadderGroupText}" />
+                                <TextBlock FontSize="11" Foreground="{DynamicResource BrushTextMuted}" Text="连板梯队" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="3" Padding="16,12" Background="{DynamicResource BrushPanelSoft}" CornerRadius="12">
+                            <StackPanel Spacing="2">
+                                <TextBlock FontSize="30" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource BrushText}" Text="{Binding MarketLimitUpText}" />
+                                <TextBlock FontSize="11" Foreground="{DynamicResource BrushTextMuted}" Text="全市场涨停" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!--  空状态：明确告诉用户为什么是空的  -->
+            <Border Background="{DynamicResource BrushPanel}" CornerRadius="14" Padding="18,16"
+                    IsVisible="{Binding !HasLadders}">
+                <StackPanel Spacing="6">
+                    <TextBlock FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource BrushText}"
+                               Text="还没有涨停数据" />
+                    <TextBlock FontSize="11.5"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               Text="点右上角「刷新天梯」；若仍为空，说明东财涨停池接口暂不可用（换网络或稍后再试）。"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+            <!--  梯队：放大卡片  -->
+            <ItemsControl ItemsSource="{Binding Ladders}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:LadderRow">
+                        <Border Margin="0,0,0,12" Padding="14,12"
+                                Background="{DynamicResource BrushPanel}" CornerRadius="14">
+                            <Grid ColumnDefinitions="132,*">
+                                <Border CornerRadius="12" Padding="8,12" Margin="0,0,14,0"
+                                        Background="{DynamicResource BrushPanelSoft}">
+                                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock FontSize="40" FontWeight="Bold" HorizontalAlignment="Center"
+                                                   FontFamily="{DynamicResource FontNumber}"
+                                                   Foreground="{Binding AccentTone}"
+                                                   Text="{Binding Title}" />
+                                        <TextBlock FontSize="12" HorizontalAlignment="Center"
+                                                   Foreground="{DynamicResource BrushTextSecondary}"
+                                                   Text="{Binding LayerTag}" />
+                                        <TextBlock FontSize="12" HorizontalAlignment="Center"
+                                                   Foreground="{DynamicResource BrushTextMuted}"
+                                                   Text="{Binding CountText}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <ItemsControl Grid.Column="1" ItemsSource="{Binding Stocks}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <!--  固定 4 列：保证股票不会被挤出可视区域  -->
+                                            <UniformGrid Columns="4" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:LadderStockRow">
+                                            <Border Margin="0,0,10,10" Padding="14,10" Width="248"
+                                                    Background="{DynamicResource BrushPanelSoft}"
+                                                    CornerRadius="12"
+                                                    ToolTip.Tip="{Binding Tip}">
+                                                <StackPanel Spacing="4">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <TextBlock FontSize="18" FontWeight="Bold"
+                                                                   Foreground="{DynamicResource BrushText}"
+                                                                   Text="{Binding Name}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock FontSize="12" VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource BrushTextMuted}"
+                                                                   Text="{Binding Code}" />
+                                                    </StackPanel>
+                                                    <TextBlock FontSize="12.5" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource BrushTextSecondary}"
+                                                               Text="{Binding FundText}" />
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <Border Padding="7,2" Background="{Binding BoardsTone}" CornerRadius="5">
+                                                            <TextBlock FontSize="12.5" FontWeight="Bold" Foreground="{Binding BoardsForeground}" Text="{Binding BoardsText}" />
+                                                        </Border>
+                                                        <Border Padding="7,2" Background="{Binding PatternTone}" CornerRadius="5">
+                                                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding PatternForeground}" Text="{Binding PatternText}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+  <!--  上一交易日连板对照：逐只标出晋级 / 炸板 / 断板  -->
+            <Border Background="{DynamicResource BrushPanel}"
+                    CornerRadius="14"
+                    Padding="18,14"
+                    IsVisible="{Binding HasPrevLadders}">
+                <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock FontSize="16"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource BrushText}"
+                                       Text="上一交易日连板对照" />
+                            <TextBlock VerticalAlignment="Bottom"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       Text="{Binding PrevLadderCaption}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BrushWarn}"
+                                   Text="{Binding LadderCompareText}" />
+                    </Grid>
+
+                    <ItemsControl ItemsSource="{Binding PrevLadders}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LadderRow">
+                                <Border Margin="0,0,0,8"
+                                        Padding="12,10"
+                                        Background="{DynamicResource BrushPanelSoft}"
+                                        CornerRadius="10">
+                                    <Grid ColumnDefinitions="88,*">
+                                        <TextBlock FontSize="15"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{Binding AccentTone}"
+                                                   VerticalAlignment="Top"
+                                                   Text="{Binding Title}" />
+                                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Stocks}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <UniformGrid Columns="4" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:LadderStockRow">
+                                                    <Border Margin="0,0,8,6"
+                                                            Padding="10,5"
+                                                            Background="{DynamicResource BrushPanel}"
+                                                            CornerRadius="8">
+                                                        <StackPanel Orientation="Horizontal" Spacing="7">
+                                                            <TextBlock FontSize="13"
+                                                                       Foreground="{DynamicResource BrushText}"
+                                                                       Text="{Binding Name}" />
+                                                            <TextBlock FontSize="11"
+                                                                       VerticalAlignment="Center"
+                                                                       Foreground="{DynamicResource BrushTextMuted}"
+                                                                       Text="{Binding Code}" />
+                                                            <TextBlock FontSize="11"
+                                                                       VerticalAlignment="Center"
+                                                                       Foreground="{DynamicResource BrushTextMuted}"
+                                                                       Text="{Binding BoardsText}" />
+                                                            <TextBlock FontSize="11.5"
+                                                                       FontWeight="SemiBold"
+                                                                       VerticalAlignment="Center"
+                                                                       Foreground="{Binding StatusTone}"
+                                                                       Text="{Binding StatusText}" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <TextBlock FontSize="11"
+                       Foreground="{DynamicResource BrushTextMuted}"
+                                       Text="数据来源：东方财富涨停池 / 炸板池；只统计已封住的涨停，炸板只计入统计。对照口径：主表日前一交易日涨停 · 主表日仍在涨停池=晋级，主表日进过炸板池=炸板，其余=断板。今日盘前 / 休市时主表自动显示最近交易日。仅供研究，不构成投资建议。"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+        </Border>
+    </ScrollViewer>
+</UserControl>

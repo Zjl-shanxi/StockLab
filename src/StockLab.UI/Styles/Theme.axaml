@@ -13,8 +13,22 @@
         <Setter Property="Background" Value="{DynamicResource BrushPanel}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="16" />
+        <Setter Property="CornerRadius" Value="14" />
         <Setter Property="Padding" Value="16" />
+    </Style>
+
+    <!--  分析面板内 Tab 页：外层面板已经有卡片底色和边框  -->
+    <Style Selector="Border.TabPane">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+
+    <!--  参数旁的新手说明：小号、弱化颜色，可在设置页整体关闭  -->
+    <Style Selector="TextBlock.HelpNote">
+        <Setter Property="FontSize" Value="10.5" />
+        <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
     <Style Selector="Border.Kpi">
@@ -59,7 +73,7 @@
     </Style>
 
     <Style Selector="TextBlock.KpiValue">
-        <Setter Property="FontSize" Value="25" />
+        <Setter Property="FontSize" Value="22" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="FontFamily" Value="{DynamicResource FontNumber}" />
         <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
@@ -68,6 +82,7 @@
     <Style Selector="TextBlock.KpiSub">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
     <Style Selector="TextBlock.MetricLabel">
@@ -99,15 +114,15 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="BorderThickness" Value="0" />
     </Style>
-    <Style Selector="Button.Primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.Primary:pointerover">
         <Setter Property="Background" Value="{DynamicResource BrushAccentGradientHover}" />
         <Setter Property="Foreground" Value="#FFFFFF" />
     </Style>
-    <Style Selector="Button.Primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.Primary:pressed">
         <Setter Property="Background" Value="#335FCC" />
         <Setter Property="Foreground" Value="#FFFFFF" />
     </Style>
-    <Style Selector="Button.Primary:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.Primary:disabled">
         <Setter Property="Background" Value="#1B2330" />
         <Setter Property="Foreground" Value="#5A6780" />
     </Style>
@@ -124,7 +139,7 @@
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.Ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.Ghost:pointerover">
         <Setter Property="Background" Value="{DynamicResource BrushPanelSoft}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
@@ -143,7 +158,7 @@
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.Chip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.Chip:pointerover">
         <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
         <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
@@ -153,7 +168,7 @@
         <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
         <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
     </Style>
-    <Style Selector="Button.Chip.active /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.Chip.active">
         <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
         <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
@@ -168,7 +183,7 @@
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.IconGhost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.IconGhost:pointerover">
         <Setter Property="Background" Value="{DynamicResource BrushPanelSoft}" />
     </Style>
 
@@ -230,6 +245,75 @@
         <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
     </Style>
 
+    <!-- 外观选择：选中项高亮描边 + 实心底，一眼看出当前是哪个 -->
+    <Style Selector="Button.ThemePick">
+        <Setter Property="Background" Value="{DynamicResource BrushPanelSoft}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{DynamicResource BrushTextSecondary}" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.ThemePick:pointerover">
+        <Setter Property="Background" Value="{DynamicResource BrushPanel}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+        <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
+    </Style>
+    <Style Selector="Button.ThemePick.active">
+        <Setter Property="Foreground" Value="{DynamicResource BrushAccent}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.ThemePick.active">
+        <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+        <Setter Property="BorderThickness" Value="1.5" />
+        <Setter Property="Foreground" Value="{DynamicResource BrushAccent}" />
+    </Style>
+    <!-- 移动端底部亚克力导航项：去掉按钮默认的方框底与边框，整格可点 -->
+    <Style Selector="Button.Tab">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="2,0" />
+        <Setter Property="CornerRadius" Value="16" />
+        <Setter Property="Foreground" Value="{DynamicResource BrushTextSecondary}" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Button.Tab /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="16" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.Tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.Tab:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.Tab:pressed">
+        <Setter Property="RenderTransform" Value="scale(0.94)" />
+        <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    </Style>
+    <Style Selector="Button.Tab.active">
+        <Setter Property="Foreground" Value="{DynamicResource BrushAccent}" />
+    </Style>
+
     <!-- 字段开关（可勾选 chip） -->
     <Style Selector="ToggleButton.Chip">
         <Setter Property="Background" Value="Transparent" />
@@ -243,12 +327,12 @@
         <Setter Property="Margin" Value="0,0,6,6" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="ToggleButton.Chip:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ToggleButton.Chip:checked">
         <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
         <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
     </Style>
-    <Style Selector="ToggleButton.Chip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ToggleButton.Chip:pointerover">
         <Setter Property="Background" Value="{DynamicResource BrushPanelSoft}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
@@ -259,17 +343,18 @@
         <Setter Property="Background" Value="{DynamicResource BrushPanelSoft}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BrushBorderSoft}" />
         <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
         <Setter Property="CornerRadius" Value="15" />
         <Setter Property="Padding" Value="11,4" />
         <Setter Property="MinHeight" Value="30" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.RowChip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.RowChip:pointerover">
         <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
     </Style>
-    <Style Selector="Button.RowChip.active /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.RowChip.active">
         <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
     </Style>
@@ -283,10 +368,10 @@
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
-    <Style Selector="Button.Row:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.Row:pointerover">
         <Setter Property="Background" Value="{DynamicResource BrushPanelSoft}" />
     </Style>
-    <Style Selector="Button.Row:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.Row:pressed">
         <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
     </Style>
 

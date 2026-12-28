@@ -12,7 +12,19 @@ using StockLab.Core.Models;
 namespace StockLab.Core.Services;
 
 /// <summary>某一天的理论涨停价。</summary>
-public sealed record LimitUpDay(int Day, DateTime Date, double Price, double DayChangePercent, double CumulativePercent);
+public sealed record LimitUpDay(
+    int Day,
+    DateTime Date,
+    double Price,
+    double DayChangePercent,
+    double CumulativePercent,
+    string RuleText = "",
+    double TriggerPrice = 0,
+    double TriggerPercent = 0,
+    double RemainingPercent = 0,
+    double MaxSafeGainPercent = 0,
+    bool IsTrigger = false,
+    string StatusText = "");
 
 /// <summary>涨停规则 + 未来若干日的涨停推演 + 异动阈值。</summary>
 public sealed class LimitUpAnalysis
@@ -114,49 +126,92 @@ public static class LimitUpAnalyzer
     }
 
     /// <summary>推演未来 <paramref name="days"/> 个交易日的涨停价。</summary>
+    /// <summary>
+    /// 推演未来 <paramref name="days"/> 个交易日：
+    /// 安全涨幅 = 当天涨停价（受板块涨跌幅限制）；
+    /// 触发规则 = 交易所「严重异常波动」口径（连续 10 日累计 100% / 连续 30 日累计 200%）；
+    /// 触发涨幅 = 从当前价到该规则触发价还能涨多少（不受涨停限制）。
+    /// </summary>
+    /// <summary>
+    /// 按「连续 N 日累计涨幅」推演异动：
+    /// 10 个交易日内看「累计 100%」，10 日之后看「30 日累计 200%」（主板；创业板/科创板为 150% / 300%）。
+    /// 每一行给出：当日涨停价、当日涨停后的累计涨幅、距异动还差多少个百分点、
+    /// 当日「最大安全涨幅」（当天最多还能涨多少而不触发异动）。
+    /// </summary>
     public static LimitUpAnalysis Analyze(
         string symbol,
         string? name,
         double basePrice,
-        int days = 10,
-        DateTime? startDate = null)
+        int days = 30,
+        DateTime? startDate = null,
+        double currentPrice = 0)
     {
         var (board, limit, isSt) = Resolve(symbol, name);
-        var list = new List<LimitUpDay>(Math.Max(1, days));
+        var list = new List<LimitUpDay>(Math.Max(1, days) + 1);
         var date = startDate ?? DateTime.Today;
         var price = basePrice;
+        var now = currentPrice > 0 ? currentPrice : basePrice;
 
-        for (var i = 1; i <= Math.Max(1, days); i++)
+        // 异动阈值：10 日内 100%，10 日后 200%（创业板/科创板 150% / 300%）
+        var shortRule = board == "主板" ? 100d : 150d;
+        var longRule = board == "主板" ? 200d : 300d;
+
+        for (var i = 0; i <= Math.Max(1, days); i++)
         {
-            date = NextTradingDay(date);
-            price = Math.Round(price * (1d + limit / 100d), 2, MidpointRounding.AwayFromZero);
+            if (i > 0)
+            {
+                date = NextTradingDay(date);
+                price = Math.Round(price * (1d + limit / 100d), 2, MidpointRounding.AwayFromZero);
+            }
+
             var cumulative = basePrice > 0 ? (price / basePrice - 1d) * 100d : 0d;
-            list.Add(new LimitUpDay(i, date, price, limit, Math.Round(cumulative, 2)));
+            var rulePercent = i <= 10 ? shortRule : longRule;
+            var ruleText = (i <= 10 ? "10日" : "30日") + rulePercent.ToString("0") + "%";
+            var rulePrice = basePrice * (1d + rulePercent / 100d);
+            var remaining = rulePercent - cumulative;
+
+            // 当日最大安全涨幅：从上一日收盘涨到「阈值价」还差多少（超过就是触发）
+            var prevPrice = i == 0 ? basePrice : list[^1].Price;
+            var maxSafeGain = prevPrice > 1e-9 && rulePrice > 0
+                ? (rulePrice / prevPrice - 1d) * 100d
+                : 0d;
+
+            var triggered = cumulative >= rulePercent - 1e-9;
+            var status = triggered
+                ? "触发" + ruleText
+                : maxSafeGain >= limit
+                    ? "涨停也不触发"
+                    : $"安全（再涨 {maxSafeGain:0.00}% 触发）";
+
+            list.Add(new LimitUpDay(
+                i,
+                date,
+                price,
+                i == 0 ? (now > 0 && basePrice > 0 ? (now / basePrice - 1d) * 100d : 0d) : limit,
+                Math.Round(cumulative, 2),
+                ruleText,
+                Math.Round(rulePrice, 2),
+                Math.Round(basePrice > 0 ? (rulePrice / now - 1d) * 100d : 0d, 2),
+                Math.Round(Math.Max(0d, remaining), 2),
+                Math.Round(maxSafeGain, 2),
+                triggered,
+                status));
         }
 
-        // 异动：主板连续 3 日累计偏离 ±20%；创业板 / 科创板 ±30%
-        var abnormal = board == "主板" ? 20d : 30d;
-
-        // 严重异常波动：主板连续 10 日累计 ±100%；创业板 / 科创板 ±150%
-        var severe = board == "主板" ? 100d : 150d;
-
-        var analysis = new LimitUpAnalysis
+        return new LimitUpAnalysis
         {
             BoardName = board,
             LimitPercent = limit,
             IsSt = isSt,
             BasePrice = basePrice,
             Days = list,
-            AbnormalThresholdPercent = abnormal,
-            SevereThresholdPercent = severe,
+            AbnormalThresholdPercent = shortRule,
+            SevereThresholdPercent = longRule,
             AbnormalRule = board == "主板"
-                ? "主板：连续 3 个交易日收盘涨跌幅偏离值累计达 ±20% 触发「异常波动」"
-                : "创业板/科创板：连续 3 个交易日收盘涨跌幅偏离值累计达 ±30% 触发「异常波动」",
+                ? "主板：10 个交易日累计 +100% 触发异动（本表只推演未来 10 日）"
+                : "创业板/科创板：10 个交易日累计 +150% 触发异动（本表只推演未来 10 日）",
         };
-
-        return analysis;
     }
-
     /// <summary>下一个交易日（跳过周六周日，不含节假日日历）。</summary>
     public static DateTime NextTradingDay(DateTime date)
     {

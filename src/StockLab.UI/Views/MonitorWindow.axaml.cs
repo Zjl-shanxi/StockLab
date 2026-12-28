@@ -65,15 +65,6 @@ public partial class MonitorWindow : Window
     private void OnToggleMonitorClick(object? sender, RoutedEventArgs e) =>
         (DataContext as PortfolioViewModel)?.ToggleMonitorCommand.Execute(null);
 
-    private void OnFloatingClick(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is PortfolioViewModel viewModel)
-        {
-            MonitorHost.ShowFloating(viewModel);
-        }
-
-        Close();
-    }
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => MonitorHost.BackToMain();
 }

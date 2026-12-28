@@ -28,63 +28,69 @@ public static class ThemeManager
 
     private static readonly Dictionary<string, (string Dark, string Light)> Colors = new(StringComparer.Ordinal)
     {
-        ["BrushBg"] = ("#080B11", "#F6F8FC"),
-        ["BrushBgElevated"] = ("#0B0F17", "#FFFFFF"),
-        ["BrushPanel"] = ("#111621", "#FFFFFF"),
-        ["BrushPanelSoft"] = ("#161C28", "#F1F4FA"),
-        ["BrushBorder"] = ("#232C3B", "#D9E1EC"),
-        ["BrushBorderSoft"] = ("#1A2230", "#E7ECF4"),
-        ["BrushText"] = ("#E9EEF8", "#17202E"),
-        ["BrushTextSecondary"] = ("#97A4BA", "#55627A"),
-        ["BrushTextMuted"] = ("#63708A", "#8494AC"),
-        ["BrushAccent"] = ("#4C8DFF", "#2F6BFF"),
-        ["BrushAccentSoft"] = ("#16233A", "#E7EFFF"),
+        ["BrushBg"] = ("#070708", "#F9FAFB"),
+        ["BrushBgElevated"] = ("#0D0E11", "#FFFFFF"),
+        ["BrushPanel"] = ("#0D0E11", "#FFFFFF"),
+        ["BrushPanelSoft"] = ("#15171C", "#F3F4F6"),
+        ["BrushBorder"] = ("#252731", "#E5E7EB"),
+        ["BrushBorderSoft"] = ("#1B1D24", "#EEF0F4"),
+        ["BrushText"] = ("#FAFAFA", "#09090B"),
+        ["BrushTextSecondary"] = ("#D4D4D8", "#3F3F46"),
+        ["BrushTextMuted"] = ("#A1A1AA", "#71717A"),
+        ["BrushAccent"] = ("#3B82F6", "#2563EB"),
+        ["BrushAccentSoft"] = ("#172554", "#EFF6FF"),
         ["BrushUp"] = ("#FF5C6C", "#E5484D"),
         ["BrushDown"] = ("#2BD9A0", "#12A594"),
-        ["BrushWarn"] = ("#F5A524", "#C77E10"),
-        ["BrushViolet"] = ("#9B6BFF", "#7C5CFF"),
-        ["TextControlBackground"] = ("#0D121B", "#FFFFFF"),
-        ["TextControlBackgroundPointerOver"] = ("#111824", "#F7F9FD"),
-        ["TextControlBackgroundFocused"] = ("#0F1622", "#FBFCFE"),
-        ["TextControlBorderBrush"] = ("#243043", "#D9E1EC"),
-        ["TextControlBorderBrushPointerOver"] = ("#2E3C54", "#C3CEDE"),
-        ["TextControlForeground"] = ("#E9EEF8", "#17202E"),
-        ["TextControlForegroundPointerOver"] = ("#E9EEF8", "#17202E"),
-        ["TextControlForegroundFocused"] = ("#FFFFFF", "#17202E"),
-        ["TextControlPlaceholderForeground"] = ("#5A6680", "#96A2B6"),
-        ["TextControlPlaceholderForegroundPointerOver"] = ("#6A7690", "#7D8BA1"),
-        ["TextControlPlaceholderForegroundFocused"] = ("#6A7690", "#7D8BA1"),
-        ["ComboBoxBackground"] = ("#0D121B", "#FFFFFF"),
-        ["ComboBoxBackgroundPointerOver"] = ("#111824", "#F7F9FD"),
-        ["ComboBoxBackgroundPressed"] = ("#131B27", "#EAF0F8"),
-        ["ComboBoxBorderBrush"] = ("#243043", "#D9E1EC"),
-        ["ComboBoxBorderBrushPointerOver"] = ("#2E3C54", "#C3CEDE"),
-        ["ComboBoxForeground"] = ("#E9EEF8", "#17202E"),
-        ["ComboBoxForegroundPointerOver"] = ("#FFFFFF", "#17202E"),
-        ["ComboBoxForegroundPressed"] = ("#FFFFFF", "#17202E"),
-        ["ComboBoxBorderBrushPressed"] = ("#4C8DFF", "#2F6BFF"),
-        ["ComboBoxDropDownBackground"] = ("#141A25", "#FFFFFF"),
-        ["ComboBoxDropDownBorderBrush"] = ("#2A3446", "#D9E1EC"),
-        ["ComboBoxDropDownForeground"] = ("#E9EEF8", "#17202E"),
-        ["ComboBoxItemBackgroundPointerOver"] = ("#1B2230", "#F1F4FA"),
-        ["ComboBoxItemBackgroundSelected"] = ("#16233A", "#E7EFFF"),
-        ["ComboBoxItemBackgroundSelectedPointerOver"] = ("#1B2740", "#DCE8FF"),
-        ["ComboBoxItemForeground"] = ("#E9EEF8", "#17202E"),
-        ["ComboBoxItemForegroundSelected"] = ("#FFFFFF", "#17202E"),
-        ["FlyoutPresenterBackground"] = ("#12161F", "#FFFFFF"),
-        ["FlyoutPresenterBorderBrush"] = ("#232C3B", "#D9E1EC"),
-        ["MenuFlyoutPresenterBackground"] = ("#12161F", "#FFFFFF"),
-        ["MenuFlyoutPresenterBorderBrush"] = ("#232C3B", "#D9E1EC"),
-        ["MenuFlyoutItemBackgroundPointerOver"] = ("#1B2230", "#F1F4FA"),
-        ["ListBoxItemBackgroundPointerOver"] = ("#1B2230", "#F1F4FA"),
-        ["ListBoxItemBackgroundSelected"] = ("#16233A", "#E7EFFF"),
+        ["BrushWarn"] = ("#FBBF24", "#F59E0B"),
+        ["BrushViolet"] = ("#A855F7", "#9333EA"),
+        ["TextControlBackground"] = ("#0D0E11", "#FFFFFF"),
+        ["TextControlBackgroundPointerOver"] = ("#15171C", "#F3F4F6"),
+        ["TextControlBackgroundFocused"] = ("#101217", "#FFFFFF"),
+        ["TextControlBorderBrush"] = ("#252731", "#E5E7EB"),
+        ["TextControlBorderBrushPointerOver"] = ("#393C48", "#D1D5DB"),
+        ["TextControlForeground"] = ("#FAFAFA", "#09090B"),
+        ["TextControlForegroundPointerOver"] = ("#FAFAFA", "#09090B"),
+        ["TextControlForegroundFocused"] = ("#FFFFFF", "#09090B"),
+        ["TextControlPlaceholderForeground"] = ("#71717A", "#A1A1AA"),
+        ["TextControlPlaceholderForegroundPointerOver"] = ("#8F8F98", "#8D8D98"),
+        ["TextControlPlaceholderForegroundFocused"] = ("#8F8F98", "#8D8D98"),
+        ["ComboBoxBackground"] = ("#0D0E11", "#FFFFFF"),
+        ["ComboBoxBackgroundPointerOver"] = ("#15171C", "#F3F4F6"),
+        ["ComboBoxBackgroundPressed"] = ("#191B21", "#E5E7EB"),
+        ["ComboBoxBorderBrush"] = ("#252731", "#E5E7EB"),
+        ["ComboBoxBorderBrushPointerOver"] = ("#393C48", "#D1D5DB"),
+        ["ComboBoxForeground"] = ("#FAFAFA", "#09090B"),
+        ["ComboBoxForegroundPointerOver"] = ("#FFFFFF", "#09090B"),
+        ["ComboBoxForegroundPressed"] = ("#FFFFFF", "#09090B"),
+        ["ComboBoxBorderBrushPressed"] = ("#3B82F6", "#2563EB"),
+        ["ComboBoxDropDownBackground"] = ("#16171C", "#FFFFFF"),
+        ["ComboBoxDropDownBorderBrush"] = ("#252731", "#E5E7EB"),
+        ["ComboBoxDropDownForeground"] = ("#FAFAFA", "#09090B"),
+        ["ComboBoxItemBackgroundPointerOver"] = ("#15171C", "#F3F4F6"),
+        ["ComboBoxItemBackgroundSelected"] = ("#172554", "#EFF6FF"),
+        ["ComboBoxItemBackgroundSelectedPointerOver"] = ("#1D3266", "#DBEAFE"),
+        ["ComboBoxItemForeground"] = ("#FAFAFA", "#09090B"),
+        ["ComboBoxItemForegroundSelected"] = ("#FFFFFF", "#09090B"),
+        ["FlyoutPresenterBackground"] = ("#16171C", "#FFFFFF"),
+        ["FlyoutPresenterBorderBrush"] = ("#252731", "#E5E7EB"),
+        ["MenuFlyoutPresenterBackground"] = ("#16171C", "#FFFFFF"),
+        ["MenuFlyoutPresenterBorderBrush"] = ("#252731", "#E5E7EB"),
+        ["MenuFlyoutItemBackgroundPointerOver"] = ("#15171C", "#F3F4F6"),
+        ["ListBoxItemBackgroundPointerOver"] = ("#15171C", "#F3F4F6"),
+        ["ListBoxItemBackgroundSelected"] = ("#172554", "#EFF6FF"),
+        ["BrushNavGlass"] = ("#FF0E1420", "#F2FFFFFF"),
+        ["BrushNavGlassEdge"] = ("#3DFFFFFF", "#3317202E"),
+        ["BrushNavPill"] = ("#384C8DFF", "#382F6BFF"),
     };
 
     private static readonly Dictionary<string, (string[] Dark, string[] Light)> Gradients = new(StringComparer.Ordinal)
     {
         ["BrushWindowBackdrop"] = (
-            new[] { "#0C121C", "#090D14", "#070A10" },
-            new[] { "#F7F9FD", "#F1F5FB", "#EDF1F8" }),
+            new[] { "#0B0D13", "#08090D", "#070708" },
+            new[] { "#F9FAFB", "#F3F4F6", "#EEF0F4" }),
+        ["BrushNavSheen"] = (
+            new[] { "#1FFFFFFF", "#0AFFFFFF", "#00FFFFFF" },
+            new[] { "#F2FFFFFF", "#80FFFFFF", "#00FFFFFF" }),
     };
 
     private static readonly List<Window> Windows = new();
@@ -95,10 +101,36 @@ public static class ThemeManager
     /// <summary>当前是否黑夜主题。</summary>
     public static bool IsDark => Current == Dark;
 
+    /// <summary>主题已实际应用（平台宿主用它同步系统状态栏图标明暗）。</summary>
+    public static event EventHandler? ThemeChanged;
+
     /// <summary>应用主题（可重复调用，幂等）。</summary>
+    /// <summary>跟随系统：由平台主题推断深浅色。</summary>
+    public const string System = "system";
+
+    /// <summary>把配置里的主题值解析成 dark / light（支持 system）。</summary>
+    public static string Resolve(string? theme)
+    {
+        if (!string.IsNullOrWhiteSpace(theme) && !string.Equals(theme, System, StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Equals(theme, Light, StringComparison.OrdinalIgnoreCase) ? Light : Dark;
+        }
+
+        try
+        {
+            var variant = Application.Current?.PlatformSettings?.GetColorValues().ThemeVariant;
+            return variant == Avalonia.Platform.PlatformThemeVariant.Light ? Light : Dark;
+        }
+        catch
+        {
+            return Dark;
+        }
+    }
+
     public static void Apply(string? theme)
     {
-        var dark = !string.Equals(theme, Light, StringComparison.OrdinalIgnoreCase);
+        var resolved = Resolve(theme);
+        var dark = resolved != Light;
         Current = dark ? Dark : Light;
 
         if (Application.Current is { } app)
@@ -145,6 +177,8 @@ public static class ThemeManager
                 Windows.RemoveAt(i);
             }
         }
+
+        ThemeChanged?.Invoke(null, EventArgs.Empty);
     }
 
     /// <summary>登记窗口，主题切换时同步标题栏。</summary>

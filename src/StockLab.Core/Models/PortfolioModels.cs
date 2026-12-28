@@ -20,6 +20,12 @@ public class HoldingInput
 
     /// <summary>持有数量（股 / 份）。</summary>
     public double Shares { get; set; }
+
+    /// <summary>今日买入的股数（这部分只按买入价算今日盈亏）。</summary>
+    public double TodayBuyShares { get; set; }
+
+    /// <summary>今日买入的成交均价。</summary>
+    public double TodayBuyPrice { get; set; }
 }
 
 /// <summary>持仓看板的可配置参数。</summary>
@@ -91,7 +97,7 @@ public class HoldingMetrics
     public double DayChange => PrevClose > 1e-9 ? Price / PrevClose - 1d : 0d;
 
     /// <summary>当日盈亏金额。</summary>
-    public double DayProfit => (Price - PrevClose) * Shares;
+    public double DayProfit { get; set; }
 
     /// <summary>本月涨跌幅（以上月最后一个交易日收盘价为基准）。</summary>
     public double MonthChange { get; set; }

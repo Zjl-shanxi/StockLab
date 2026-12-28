@@ -39,11 +39,51 @@ public partial class FloatingWindow : Window
         _rollTimer.Tick += (_, _) => AdvanceRolling();
 
         DataContextChanged += (_, _) => HookViewModel();
-        Opened += (_, _) => PositionOnScreen();
+        // 只在第一次显示时定位；之后隐藏再显示沿用上次位置
+        Opened += (_, _) => ApplyInitialPosition();
+        PositionChanged += (_, _) => MonitorHost.LastFloatingPosition = Position;
         Closed += (_, _) => _rollTimer.Stop();
     }
 
     private PortfolioViewModel? ViewModel => DataContext as PortfolioViewModel;
+
+    private bool _positioned;
+
+    /// <summary>首次显示：优先用上次位置，其次贴到屏幕右上角。</summary>
+    private void ApplyInitialPosition()
+    {
+        if (_positioned)
+        {
+            return;
+        }
+
+        _positioned = true;
+
+        if (MonitorHost.LastFloatingPosition is { } saved && IsOnVisibleScreen(saved))
+        {
+            Position = saved;
+            return;
+        }
+
+        PositionOnScreen();
+        MonitorHost.LastFloatingPosition = Position;
+    }
+
+    /// <summary>坐标是否落在某个屏幕工作区内（换显示器 / 改分辨率时回退默认位置）。</summary>
+    private bool IsOnVisibleScreen(PixelPoint point)
+    {
+        foreach (var screen in Screens.All)
+        {
+            var area = screen.WorkingArea;
+            if (point.X >= area.X - 40 && point.X <= area.Right - 60
+                && point.Y >= area.Y - 20 && point.Y <= area.Bottom - 60)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>贴到屏幕右上角，避免遮挡主界面标题。</summary>
     private void PositionOnScreen()
@@ -152,15 +192,8 @@ public partial class FloatingWindow : Window
         RollingDeviation.Foreground = row.DeviationBrush;
     }
 
-    private void OnScreenClick(object? sender, RoutedEventArgs e)
-    {
-        if (ViewModel is { } viewModel)
-        {
-            MonitorHost.ShowScreen(viewModel);
-        }
-
-        Close();
-    }
+    /// <summary>还原主程序：关掉浮窗，把主窗口带回前台（子窗口之间不再互切）。</summary>
+    private void OnMainClick(object? sender, RoutedEventArgs e) => MonitorHost.BackToMain();
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => MonitorHost.BackToMain();
 }

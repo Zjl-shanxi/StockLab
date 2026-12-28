@@ -1,0 +1,196 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:StockLab.UI.ViewModels"
+             xmlns:controls="using:StockLab.UI.Controls"
+             x:Class="StockLab.UI.Views.Shared.AlertStrategyView"
+             x:DataType="vm:PortfolioViewModel"
+             d:DesignHeight="360"
+             d:DesignWidth="760"
+             mc:Ignorable="d">
+    <StackPanel Spacing="9">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock Classes="CardTitle"
+                       Text="{Binding AlertEditorTitle}"
+                       VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1"
+                       MaxWidth="360"
+                       VerticalAlignment="Center"
+                       FontSize="10.5"
+                       Foreground="{DynamicResource BrushTextMuted}"
+                       Text="{Binding AlertStatusText}"
+                       TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="{Binding AlertStatusText}" />
+        </Grid>
+
+        <!-- 策略编辑：四类条件共用一套编辑器 -->
+        <Border Padding="10"
+                Background="{DynamicResource BrushPanelSoft}"
+                BorderBrush="{DynamicResource BrushBorderSoft}"
+                BorderThickness="1"
+                CornerRadius="10">
+            <StackPanel Spacing="7">
+                <WrapPanel Orientation="Horizontal">
+                    <StackPanel Width="184" Spacing="3" Margin="0,0,8,7">
+                        <TextBlock Classes="FieldLabel" Text="标的（持仓 / 自选）" />
+                        <ComboBox HorizontalAlignment="Stretch"
+                                  Height="34"
+                                  ItemsSource="{Binding AlertSymbolOptions}"
+                                  SelectedItem="{Binding SelectedAlertSymbol, Mode=TwoWay}"
+                                  PlaceholderText="选择标的">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:AlertSymbolOption">
+                                    <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <StackPanel Width="130" Spacing="3" Margin="0,0,8,7">
+                        <TextBlock Classes="FieldLabel" Text="提醒条件" />
+                        <ComboBox HorizontalAlignment="Stretch"
+                                  Height="34"
+                                  ItemsSource="{Binding AlertKindOptions}"
+                                  SelectedItem="{Binding SelectedAlertKind, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:AlertKindOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <StackPanel Width="112" Spacing="3" Margin="0,0,8,7">
+                        <TextBlock Classes="FieldLabel" Text="{Binding AlertThresholdLabel}" />
+                        <NumericUpDown Height="34"
+                                       Minimum="0"
+                                       Increment="0.1"
+                                       FormatString="0.###"
+                                       IsEnabled="{Binding AlertThresholdEnabled}"
+                                       Value="{Binding AlertThresholdInput, Mode=TwoWay}" />
+                    </StackPanel>
+
+                    <StackPanel Width="78" Spacing="3" Margin="0,0,8,7"
+                                IsVisible="{Binding IsDeviationAlertKind}">
+                        <TextBlock Classes="FieldLabel" Text="均线周期" />
+                        <NumericUpDown Height="34"
+                                       Minimum="2"
+                                       Maximum="250"
+                                       Increment="1"
+                                       FormatString="0"
+                                       Value="{Binding AlertMaInput, Mode=TwoWay}" />
+                    </StackPanel>
+                </WrapPanel>
+
+                <StackPanel Spacing="3">
+                    <controls:HelpNote Text="提醒条件：价格 ≥ / ≤ 看是否到目标价；偏离率 + / − 看现价相对均线的偏离是否超过阈值；异动线取当日 10 日 / 30 日规则先触发的异动价，无需手工填阈值。" />
+                    <controls:HelpNote Text="均线周期（仅偏离率提醒）：决定参照哪条均线——周期越长越平滑，越不容易触发；阈值（%）越大越难触发。规则保存在本机，开启监测后每轮行情都会检查。" />
+                </StackPanel>
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox Height="34"
+                             Text="{Binding AlertNoteInput, Mode=TwoWay}"
+                             PlaceholderText="备注（可选，例如：跌破成本减仓）" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button Classes="Primary Small"
+                                Height="32"
+                                Command="{Binding SaveAlertCommand}"
+                                Content="{Binding AlertSaveButtonText}" />
+                        <Button Classes="Ghost Small"
+                                Height="32"
+                                IsVisible="{Binding IsEditingAlert}"
+                                Command="{Binding CancelAlertEditCommand}"
+                                Content="取消编辑" />
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Classes="FieldHint"
+                           Text="价格填目标价，偏离率填阈值百分比；异动线无需阈值，取 10 日 / 30 日规则中先触发者。同一规则 5 分钟内不重复提醒。"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <TextBlock FontSize="11.5"
+                   Foreground="{DynamicResource BrushTextMuted}"
+                   IsVisible="{Binding !HasAlertSymbols}"
+                   Text="还没有持仓或自选标的。先添加持仓 / 自选，再回来设置提醒策略。"
+                   TextWrapping="Wrap" />
+
+        <!-- 规则列表：启用 / 编辑 / 删除都在同一行 -->
+        <ItemsControl ItemsSource="{Binding AlertRows}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:AlertRow">
+                    <Border Margin="0,0,0,6"
+                            Padding="9,7"
+                            Background="{DynamicResource BrushPanelSoft}"
+                            CornerRadius="10">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                            <Border Width="6" Height="6" CornerRadius="3"
+                                    Margin="0,5,0,0"
+                                    VerticalAlignment="Top"
+                                    Background="{Binding Tone}" />
+                            <StackPanel Grid.Column="1" Spacing="2">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BrushText}"
+                                               Text="{Binding Name}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock FontSize="10.5"
+                                               Foreground="{DynamicResource BrushTextMuted}"
+                                               Text="{Binding KindText}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock FontSize="11"
+                                           Foreground="{DynamicResource BrushTextSecondary}"
+                                           Text="{Binding ConditionText}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock FontSize="9.5"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           Text="{Binding LastText, StringFormat='上次触发：{0}'}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock FontSize="9.5"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           IsVisible="{Binding HasNote}"
+                                           Text="{Binding Note}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <Button Classes="Ghost Small"
+                                        Height="26"
+                                        Padding="8,0"
+                                        FontSize="10.5"
+                                        Command="{Binding $parent[ItemsControl].((vm:PortfolioViewModel)DataContext).ToggleAlertCommand}"
+                                        CommandParameter="{Binding}"
+                                        Content="{Binding ToggleText}" />
+                                <Button Classes="Ghost Small"
+                                        Height="26"
+                                        Padding="8,0"
+                                        FontSize="10.5"
+                                        Command="{Binding $parent[ItemsControl].((vm:PortfolioViewModel)DataContext).EditAlertCommand}"
+                                        CommandParameter="{Binding}"
+                                        Content="编辑" />
+                                <Button Classes="Ghost Small"
+                                        Width="26"
+                                        Height="26"
+                                        Padding="0"
+                                        FontSize="12"
+                                        Content="×"
+                                        ToolTip.Tip="删除这条提醒"
+                                        Command="{Binding $parent[ItemsControl].((vm:PortfolioViewModel)DataContext).RemoveAlertCommand}"
+                                        CommandParameter="{Binding}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock FontSize="11"
+                   Foreground="{DynamicResource BrushTextMuted}"
+                   IsVisible="{Binding !HasAlertRows}"
+                   Text="还没有提醒策略。选择标的和条件，填好阈值后点「添加策略」；盘中监测或刷新行情时都会检查。"
+                   TextWrapping="Wrap" />
+    </StackPanel>
+</UserControl>

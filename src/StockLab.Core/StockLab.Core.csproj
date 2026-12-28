@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>StockLab.Core</RootNamespace>
     <AssemblyName>StockLab.Core</AssemblyName>
     <Description>偏离率回测内核：行情模型、均线指标、撮合与绩效计算。</Description>
@@ -9,6 +9,15 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="StockLab.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 内嵌到程序集，更新时写到程序目录之外的缓存目录再交给 Windows PowerShell 执行。 -->
+    <EmbeddedResource Include="Updates\apply-update.ps1" LogicalName="StockLab.Core.Updates.apply-update.ps1" />
   </ItemGroup>
 
 </Project>

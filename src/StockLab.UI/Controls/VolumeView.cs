@@ -222,7 +222,7 @@ public sealed class VolumeView : Control
             "成交量 " + FormatVolume(max) + " (Max)",
             System.Globalization.CultureInfo.CurrentCulture,
             FlowDirection.LeftToRight,
-            Typeface.Default,
+            Common.UiFont.Regular,
             10d,
             CaptionBrush);
 

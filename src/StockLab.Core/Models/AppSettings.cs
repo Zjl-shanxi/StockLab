@@ -40,6 +40,12 @@ public class AppSettings
     /// <summary>自选股（只跟踪价格，不计入成本与盈亏）。</summary>
     public List<WatchItem> WatchItems { get; set; } = new();
 
+    /// <summary>成交记录（用于持仓成本与已实现盈亏）。</summary>
+    public List<TradeEntry> Trades { get; set; } = new();
+
+    /// <summary>提醒规则（价格 / 偏离率 / 异动线）。</summary>
+    public List<AlertRule> Alerts { get; set; } = new();
+
     /// <summary>上次使用的回测参数，启动时回填。</summary>
     public BacktestRequest? Parameters { get; set; }
 
@@ -55,14 +61,14 @@ public class AppSettings
     /// <summary>日线数据源优先级（id 列表，靠前的先用）。</summary>
     public List<string> DailyPriority { get; set; } = new();
 
-    /// <summary>AI 分析配置（服务商 / Key / 模型 / 提示词）。</summary>
-    public AiSettings Ai { get; set; } = new();
-
     /// <summary>页面卡片布局（排序 / 显隐）。</summary>
     public List<LayoutWidgetSetting> Layout { get; set; } = new();
 
     /// <summary>界面主题：dark / light。</summary>
-    public string Theme { get; set; } = "dark";
+    public string Theme { get; set; } = "system";
+
+    /// <summary>是否在因子、均线、偏离率等参数旁显示新手说明（默认打开）。</summary>
+    public bool ShowHelpHints { get; set; } = true;
 
     /// <summary>持仓看板：持仓清单、字段显示偏好、偏离率参数。</summary>
     public PortfolioSettings Portfolio { get; set; } = PortfolioSettings.CreateDefault();
@@ -83,6 +89,12 @@ public class HoldingEntry
 
     /// <summary>持有数量。</summary>
     public double Shares { get; set; }
+
+    /// <summary>今日买入的股数（这部分只按买入价算今日盈亏）。</summary>
+    public double TodayBuyShares { get; set; }
+
+    /// <summary>今日买入的成交均价。</summary>
+    public double TodayBuyPrice { get; set; }
 }
 
 /// <summary>持仓看板的持久化配置。</summary>

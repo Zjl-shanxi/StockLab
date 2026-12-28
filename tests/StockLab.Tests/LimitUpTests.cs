@@ -49,9 +49,9 @@ public sealed class LimitUpTests
     {
         var analysis = LimitUpAnalyzer.Analyze("600519", "贵州茅台", 10d, 10, new DateTime(2026, 12, 4));
 
-        Assert.Equal(10, analysis.Days.Count);
-        Assert.Equal(11.00, analysis.Days[0].Price, 2);
-        Assert.Equal(10.00, Math.Round(analysis.Days[0].CumulativePercent, 2), 2);
+        Assert.Equal(11, analysis.Days.Count);   // T+0..T+10
+        Assert.Equal(10.00, analysis.Days[0].Price, 2);   // T+0 就是基准价
+        Assert.Equal(11.00, analysis.Days[1].Price, 2);
 
         // 10 个连板：1.1^10 - 1 ≈ 159.37%
         Assert.InRange(analysis.Days[^1].CumulativePercent, 150d, 170d);
@@ -64,11 +64,11 @@ public sealed class LimitUpTests
     public void Analyze_ShouldExposeAbnormalThresholds()
     {
         var main = LimitUpAnalyzer.Analyze("600519", "贵州茅台", 10d);
-        Assert.Equal(20d, main.AbnormalThresholdPercent, 3);
-        Assert.Equal(100d, main.SevereThresholdPercent, 3);
+        Assert.Equal(100d, main.AbnormalThresholdPercent, 3);
+        Assert.Equal(200d, main.SevereThresholdPercent, 3);
 
         var growth = LimitUpAnalyzer.Analyze("300750", "宁德时代", 10d);
-        Assert.Equal(30d, growth.AbnormalThresholdPercent, 3);
-        Assert.Equal(150d, growth.SevereThresholdPercent, 3);
+        Assert.Equal(150d, growth.AbnormalThresholdPercent, 3);
+        Assert.Equal(300d, growth.SevereThresholdPercent, 3);
     }
 }

@@ -1,14 +1,79 @@
-# JaSeq 股票管理（StockLab）
+# JaSeq 持仓统筹（StockLab）
 
 **持仓统筹 + 偏离率量化**工具：一边管理自己的持仓（成本、数量、总收益、日 / 月 / 周期收益、量能、偏离率），
 一边用「收盘价相对均线的偏离率」做策略回测。一套代码同时面向
 **桌面（Windows / macOS / Linux）× Web(WASM) × Android**。
 
-界面采用深色量化终端风格，顶栏两个页面：**持仓总览**（默认）与 **回测分析**。
+界面采用 LuminaUI 风格的量化终端：侧栏四个页面——**持仓总览**（默认）、**回测分析**、**连板天梯**、**设置**。
 持仓表的每一列都是一个「字段标签」，可以按需勾选显示 / 隐藏；窄屏自动切换为上下布局，
 桌面、平板、手机共用同一套视图。
 
-![持仓总览](docs/images/screenshot-portfolio.png)
+### LuminaUI 统一界面（2026-12-16）
+
+界面层基于 [LuminaUI 0.7.0](https://github.com/j4587698/LuminaUI)（Avalonia 12.2）重做：`MainWindow` 使用 `LuminaWindow`，
+`MainView` 使用 `LuminaShell + LuminaNavigationView`。Windows 与 Android 共用同一个外壳与同一份导航，
+不再分别维护自绘顶栏 / 底部导航；持仓摘要与 KPI 使用 `LuminaCard`，设置页为宽屏双列 / 窄屏单列。
+
+- **≥ 1500px**：展开 232px 侧栏；**768–1500px**：收成 64px 图标栏；**< 768px**：抽屉导航（点选后自动收起）。
+- Windows 使用集成的 Lumina 标题栏；Android 的深浅色会同步状态栏 / 导航栏图标明暗。
+- 主题切换位于顶栏 / 侧栏底部 / 手机抽屉底部；设置页保留「跟随系统 / 深色 / 浅色」三态。
+- Android 最低版本为 **Android 14（API 34）**（项目按要求只支持 Android 14 及以上），
+  AppBuilder 定制移至 `src/StockLab.Android/Application.cs`。
+
+![桌面持仓总览 · 深色](docs/images/lumina-desktop-dark.png)
+
+![桌面持仓总览 · 浅色](docs/images/lumina-desktop-light.png)
+
+桌面设置页（宽屏双列）：
+
+![桌面设置](docs/images/lumina-desktop-settings.png)
+
+<p>
+  <img src="docs/images/lumina-android-home.png" width="300" alt="Android 持仓总览" />
+  <img src="docs/images/lumina-android-drawer.png" width="300" alt="Android 抽屉导航" />
+</p>
+
+更多： [1280px 紧凑图标栏](docs/images/lumina-desktop-rail.png) · [Android 设置页（深色）](docs/images/lumina-android-settings.png)
+
+> 以上截图均为当前 LuminaUI 界面（2026-12-28 用当前代码重新截取；Android 三张为 Android 14 模拟器实拍）。
+
+### 2026-12-17 修复
+
+- **连板天梯不再依赖「今天必须开盘」**：盘前 / 周末 / 节假日今日涨停池为空时，自动向前找最近一个有数据的交易日作为主表，
+  再用它的前一交易日做「上一交易日连板对照」；标题会明确写「最近交易日」，不会空白。
+- **提醒策略真正可用**：价格 ≥ / 价格 ≤ / 偏离率 ± / 异动线四类条件；可新增、编辑、启停、删除；
+  自选和提醒专用标的会一起抓报价、按规则自己的均线周期求值，开启监测或手动刷新都会每轮检查，触发后弹出底部提醒气泡。
+- **手机 / PC 持仓页统一**：删除独立的手机简化版，手机也使用同一个 `PortfolioView`，因此手机也能看
+  K 线 / 成交量 / 资金流向、风险指标、盘口五档、热门板块、资讯和完整提醒策略；
+  窄屏仅自动重排（KPI 2 列、动作换行、悬浮「＋」），手机隐藏「大屏 / 浮窗」这两个桌面专属入口。
+- **异动空间按你的口径重做**：取最近 30 个交易日真实收盘，逐日滚动计算 T+1..T+10 的 10 日 / 30 日累计涨幅约束价
+  （主板 +100%/+200%，创业板 / 科创板 +150%/+300%），取先触发者；「可涨点数」= 该日异动价 − 当前价，
+  高亮未来 10 日的最大绕异动点数（元）与对应 T+ 日和空间百分比。旧版固定 10 日 / 30 日异动线表已替换。
+- **识图导入持仓已移除**：AI/OCR 相关依赖（RapidOcrNet、ONNX Runtime、内嵌模型）、截图选择器、解析器与待确认导入界面全部删除，
+  持仓统一在左侧「持仓维护」手工录入（或点击表格行载入后修改保存），APK 体积回到约 77 MB。
+- **分析面板改为 Tab 切换**：因子诊断 / 风险指标 / K线详情 / 盘口五档 / 热门板块 / 异动空间 / 相关资讯集中在一张卡片里，
+  点标签即可上下对照切换，一次只显示一个页，页面高度明显减少；默认停在「K线详情」，窄屏标签自动换行。
+- **持仓因子诊断（价量因子）**：新增「因子诊断」Tab，只用现有日线与沪深300基准、不引入新依赖：
+  每只持仓显示权重、20/60/120 日动量（表内显示 60 日）、相对沪深300的 RS20/RS60、MA20/MA60 趋势、RSI(14)、MACD(12,26,9) 柱、
+  ADX(14)、20/60 日年化波动、ATR14%、5日/前20日均量比、60日夏普（无风险 2%）、250日最大回撤、Beta/相关（250日）、风险贡献与综合分；
+  组合层显示最大权重、前五权重、HHI、等效持仓数、60日协方差年化波动、加权Beta、风险贡献最高持仓。
+  综合分 = 当前持仓组内百分位加权（动量30% + RS60 20% + 趋势15% + 低波15% + 夏普20%），只作相对比较，不是收益预测；不含基本面。
+
+### 2026-12-18 新手说明 + 标准指标
+
+- **新手说明默认打开，可在设置页关闭**：设置页新增「新手说明」开关，开启时在因子诊断、风险指标、K 线均线、异动空间、偏离率参数、
+  回测策略参数、提醒策略条件旁显示「这个参数看什么、影响什么」的小字说明；关闭后这些说明自动折叠，只保留数据与参数，
+  开关保存在 `settings.json` 的 `showHelpHints`（旧配置缺省时默认打开）。
+- **手机端统计卡不再单列浪费宽度**：因子摘要、风险指标由 `WrapPanel + MinWidth` 改为 `UniformGrid`，手机（<720px）固定 2 列、
+  桌面 3 列（`PortfolioView.ApplyPhoneLayout` 按宽度设置 `FactorStatsPanel` / `RiskStatsPanel` 的 Columns），窄屏半屏空白的问题已消除。
+- **手机端大数字 / 金额不再截断**：持仓表 23 个字段的列宽按数值位数加宽（盈亏、盈亏率、市值、成本额、各周期涨幅、成交量等）；
+  顶部 KPI 的数值改用 `Viewbox`（`StretchDirection=DownOnly`），千万 / 亿级盈亏在手机 2 列卡片中会自动缩小到整行显示，不再省略或折行。
+- **因子诊断新增三个标准指标**：RSI(14)（Wilder，>70 偏热 / <30 偏冷）、MACD(12,26,9) 柱 = 2×(DIF−DEA)（由负转正偏多、由正转负偏空）、
+  ADX(14)（>25 趋势较强 / <20 多为震荡）。三者均纯由现有日线计算，数据不足显示「—」；不计印花税与佣金。
+
+因子诊断与新手说明（当前 LuminaUI）：
+
+![因子诊断与新手说明](docs/images/lumina-desktop-factor.png)
 
 ---
 
@@ -17,12 +82,14 @@
 | 类别 | 内容 |
 |------|------|
 | 持仓管理 | 每只标的可录入 **成本价 + 数量**，自动算市值、成本额、盈亏、盈亏率；点表格任意一行可载入编辑 |
+| 因子诊断 | 持仓因子体检：60日动量 / RS60、趋势、RSI14、MACD柱、ADX14、年化波动、ATR、量比、夏普、最大回撤、Beta、组内综合分；组合集中度 HHI / 等效持仓数 / 风险贡献最高持仓（纯日线，无外部数据依赖） |
+| 新手说明 | 默认打开：在因子、风险指标、均线、偏离率、回测与提醒参数旁解释「看什么 / 影响什么」；设置页可一键关闭并持久化 |
 | 组合汇总 | 总市值、总成本、总盈亏、**今日盈亏**、**本月盈亏**、涨跌分布，全部带金额与比例 |
 | 可配置字段 | 23 个字段标签（基础 / 收益 / 周期 / 量能 / 偏离率 / 其他），勾选即显示、取消即隐藏，显示状态随配置保存 |
 | 周期与量能 | 5 / 10 / 20 / 60 日涨跌幅、当日成交量、5 日均量、量比（当日量 ÷ 前 5 日均量） |
 | 偏离率 | 每只持仓按可配置的均线周期与买入 / 卖出阈值计算偏离率与信号（买入区 / 卖出区 / 持有区） |
 | 持仓详情 | 点任意持仓行看该标的**区间 K 线**：MA5/10/20/60 可任选多条叠在一张图、成交量柱 + 5 日均量、主力资金（今日 / 5 日 / 20 日净流入、超大单） |
-| 主题 | 白天 / 黑夜一键切换（顶栏 ☀/🌙），配色与图表、KPI、表格同步换色，选择随配置保存 |
+| 主题 | 白天 / 黑夜一键切换（顶栏 / 侧栏底部 / 抽屉底部），配色与图表、KPI、表格同步换色，选择随配置保存 |
 | 日间监测 | 盘中按 2~60 秒轮询公开实时接口（东方财富 / 腾讯），现价驱动市值、今日盈亏、偏离率、量比实时刷新 |
 | 大屏 / 浮窗 | 大屏：全屏大字看板（副屏常驻）；浮窗：置顶无边框，可拖动，支持列表与单只轮播两种模式，一键互切 |
 | 回测参数 | 标的代码（自动识别沪深北交易所）、基准指数、起止日期、均线周期、买入 / 卖出偏离率、仓位模式（满仓 / 半仓）、初始资金、佣金费率、印花税 |
@@ -35,20 +102,25 @@
 | 图表 | 偏离率走势（买卖阈值线 + 区间色带 + 成交点）、价格与均线（K 线 + MA + 买卖点）、收益对比（策略 / 基准 / 个股持有），支持十字光标与数值提示 |
 | 交易明细 | 每笔买卖的日期、价格、股数、盈亏、收益率、持有天数、持仓中标记 |
 | 多端 | 桌面（Win/macOS/Linux）、Web(WASM)、Android 共享同一 UI 与回测内核 |
+| 版本更新 | Windows 绿色版在「设置 → 版本更新」从 GitHub Releases 检查新版本，校验 SHA-256 后自动重启替换；保留 Settings / Logs，启动失败自动回滚 |
 
-![完整页面](docs/images/screenshot-full.png)
+### LuminaUI 页面预览
+
+桌面总览与设置见文首；下面是其它主要 LuminaUI 页面（2026-12-28 截取）：
 
 回测分析页：参数面板 + KPI + 三联图表 + 绩效指标 + 成交明细。
 
-![回测分析](docs/images/screenshot-main.png)
-
-窄屏（手机 / 平板）自动改为上下布局：持仓页参数区折叠在上方，回测页则把参数面板收进顶部抽屉。
-
-![窄屏持仓页](docs/images/screenshot-portfolio-compact.png)
+![回测分析 · LuminaUI](docs/images/lumina-desktop-backtest.png)
 
 多标的对比：一套参数同时跑多只标的，点击任意一行切换到该标的的明细图表：
 
-![多标的对比](docs/images/screenshot-compare.png)
+![多标的对比 · LuminaUI](docs/images/lumina-desktop-compare.png)
+
+连板天梯：涨停复盘、连板梯队与上一交易日断板对照：
+
+![连板天梯 · LuminaUI](docs/images/lumina-desktop-ladder.png)
+
+窄屏（手机 / 平板）自动改为上下布局；Android 14+ 与桌面共用同一套 Lumina 导航和持仓页（文首为当前 Android 模拟器截图）。
 
 ---
 
@@ -61,14 +133,14 @@ dotnet build StockLab.sln
 # 2) 运行桌面端
 dotnet run --project src/StockLab.Desktop
 
-# 3) 跑单元测试（52 个用例，覆盖信号时点、撮合、费用、指标、持仓收益、实时行情解析、配置持久化）
+# 3) 跑单元测试（160 个用例，覆盖信号时点、撮合、费用、指标、持仓收益、实时行情解析、配置持久化、GitHub 更新器）
 dotnet run --project tools/StockLab.SelfTest
 
 # 4) 联网实测各数据平台是否可用
 dotnet run --project tools/StockLab.SelfTest -- --live
 ```
 
-> 首次构建需要联网还原 NuGet 包（Avalonia 11.3.11、Serilog、xunit 等）。
+> 首次构建需要联网还原 NuGet 包（Avalonia 12.2.0、LuminaUI 0.7.0、Serilog、xunit 等）。
 
 ---
 
@@ -110,40 +182,31 @@ dotnet run --project tools/StockLab.SelfTest -- --live
 
 ---
 
-## 板块热力 · 涨停梯队 · AI 量化上下文
+## 板块热力 · 涨停梯队 · 盘口 · 相关文章
 
 - **今日热门板块**：东财行业板块涨跌榜，磁贴热力图（底色随涨幅加深），多主机轮询 + 上次结果缓存兜底
 - **涨停梯队**：涨停池按连板高度分层（5连板 / 4连板 / … / 首板），角标标识 **一字**（开盘即封未开板）、**断板**（炸板池）、**回封**（开板后回封）
-- **AI 量化上下文**：提问前自动附带 大盘指数与两市成交额、板块强弱与涨停/炸板家数、每只持仓的换手率与量比，并强制模型引用这些数字、不得编造
 - 换手率与量比走腾讯行情（38 / 49 字段），避开东财 push2 的偶发限流
 ## 盘口 · 相关文章 · 金额单位
 
 - **盘口五档**：选中标的自动拉买卖各五档（腾讯实时接口），价格红买绿卖、挂单量按比例画条，手数按量级显示（万 / 亿）
-- **相关文章 · 热点**：按标的名称搜东方财富资讯，列出时间 / 来源 / 标题 / 摘要，可「打开」原文；**勾选的文章会作为 AI 分析的参考背景**
+- **相关文章 · 热点**：按标的名称搜东方财富资讯，列出时间 / 来源 / 标题 / 摘要，可「打开」原文
 - **金额单位**：资金流、挂单量等大数按 **亿 / 千万 / 百万 / 万** 缩写（`Format.AmountShort`），一眼能看出量级
-## AI 分析（DeepSeek / 豆包 / 千问 / Ollama）
+## 设置页（外观 · 新手说明 · 数据备份 · 版本更新 · 数据源）
 
-设置页「AI 分析」里选服务商、填 BaseUrl / Key / 模型，点「测试连接」确认可用；持仓页点「AI 分析持仓」即可。
-
-- 协议：OpenAI 兼容 `POST {baseUrl}/chat/completions`，四家预设：
-  - DeepSeek `https://api.deepseek.com/v1` · `deepseek-chat`
-  - 豆包·火山方舟 `https://ark.cn-beijing.volces.com/api/v3` · `doubao-1-5-pro-32k-250115`（或你的 ep- 接入点）
-  - 通义千问 `https://dashscope.aliyuncs.com/compatible-mode/v1` · `qwen-plus`
-  - Ollama 本地 `http://127.0.0.1:11434/v1` · 任意本地模型
-- 发给模型的内容：持仓明细（成本/数量/现价/盈亏/偏离率/信号）、MA5/10/20/60、组合风险指标（区间与年化收益、波动、最大回撤、夏普、Beta），并要求“不编造、结论分点、给触发条件、注明不构成投资建议”
-- 隐私：Key 只写入本机 `Settings\settings.json`；只上传你自己的持仓数字，不含账号与身份信息
-- 配置字段：`ai.providers[]`、`ai.activeId`、`ai.systemPrompt`
-## 设置页（快捷键 · 数据源优先级）
-
-顶栏「设置」进入，三块配置即时生效并写入 `settings.json`：
+从左侧 Lumina 导航（手机端是抽屉）点「设置」进入；设置页宽屏双列、窄屏单列，改动即时写入 `settings.json`：
 
 | 配置 | 说明 | 生效方式 |
 |------|------|----------|
-| **快捷键** | 默认 `Ctrl+Alt+F`，用于显示 / 隐藏浮窗；支持 Ctrl / Alt / Shift / Win + A-Z / 0-9 / F1-F24，输入后点「应用热键」 | Win32 `RegisterHotKey`，注册失败会提示（被占用等） |
+| **外观** | 跟随系统 / 深色 / 浅色三态 | 立即换色并保存 |
+| **新手说明** | 参数旁「看什么、影响什么」解释的总开关（默认开） | 立即生效并保存 `showHelpHints` |
+| **数据备份** | 导出 / 导入配置（导入覆盖当前配置） | 手动操作 |
+| **版本更新** | Windows 绿色版从 GitHub Releases 检查新版本（作者公开仓库后才可用）；下载后校验 SHA-256，自动重启替换并保留 Settings / Logs | 点「检查更新」/「下载并更新到 vX」；失败自动回滚。完整说明见 [docs/github-releases.md](docs/github-releases.md) |
+| **快捷键** | 桌面端默认 `Ctrl+Alt+F`，用于显示 / 隐藏浮窗；支持 Ctrl / Alt / Shift / Win + A-Z / 0-9 / F1-F24、方向键与符号，输入后点「应用热键」 | Win32 `RegisterHotKey`，注册失败会提示（被占用等）；手机端隐藏此卡片 |
 | **实时行情源优先级** | 东方财富·实时 / 腾讯财经·实时，↑↓ 调整；排前面的先发请求，其余备用同时竞速 | 立即生效 |
 | **日线数据源优先级** | 腾讯 / 同花顺 / 东方财富，↑↓ 调整 | 下次取数生效 |
 
-配置字段：`hotkeyToggleFloat`、`realtimePriority[]`、`dailyPriority[]`。
+配置字段：`theme`、`showHelpHints`、`hotkeyToggleFloat`、`realtimePriority[]`、`dailyPriority[]`。设置页当前截图见文首「桌面设置」；Android 的深色设置页见「更多」里的链接。
 ## K 线交互：缩放 / 平移 / 图例
 
 - **滚轮缩放**：以鼠标所在 K 线为锚点放大缩小（最少 12 根，最大全部）
@@ -163,7 +226,7 @@ dotnet run --project tools/StockLab.SelfTest -- --live
 
 首次进入会自动展示第一只有效持仓的 K 线；手工改过数据后可点「刷新详情」。右侧顶部有一条**吸顶快捷条**，把当前所有持仓做成小卡片（名称 / 现价 / 涨跌），滚到任何位置都能一键换股，不用再滚回表格。
 
-![持仓详情](docs/images/screenshot-portfolio.png)
+![持仓详情 · LuminaUI 分析面板](docs/images/lumina-desktop-detail.png)
 ## 日间监测 · 大屏 · 浮窗
 
 持仓页右上角三个按钮：**开始监测 / 大屏 / 浮窗**。
@@ -187,9 +250,9 @@ dotnet run --project tools/StockLab.SelfTest -- --live
 **浮窗监测**：置顶、无边框、拖标题栏可移动；两种模式——**列表**（全部持仓紧凑排列）与**轮播**（每 4 秒切一只，
 适合只有一条位置的小窗，思路参考 iNeedMyMoneyBack 的「数据滚动显示」）；底部常显总浮动盈亏与今日盈亏，右上角可一键切大屏。
 
-![大屏监测](docs/images/screenshot-screen.png)
+![大屏监测](docs/images/lumina-monitor.png)
 
-![浮窗监测](docs/images/screenshot-float.png)
+![浮窗监测](docs/images/lumina-float.png)
 
 > 交易时段判断只按周一至周五 09:15–11:35 / 12:55–15:05 粗判，不含节假日日历；非交易时段仍可刷新，只是价格不再变化。
 > 独立窗口仅在桌面端可用，Web / Android 上按钮不生效（数据仍可手动刷新）。
@@ -205,7 +268,7 @@ dotnet run --project tools/StockLab.SelfTest -- --live
 
 | 平台 | 配置文件位置 |
 |------|--------------|
-| Windows / macOS / Linux | **解决方案根目录**的 `Settings\settings.json`（例：`D:\VS\Avalonia\StockLab\Settings\settings.json`）；每次保存同时往 `bin\Debug\net8.0\Settings\settings.json` 写一份镜像。发布后没有 .sln 时主目录落在 exe 同级的 `Settings\` |
+| Windows / macOS / Linux | **解决方案根目录**的 `Settings\settings.json`（例：`D:\VS\Avalonia\StockLab\Settings\settings.json`）；每次保存同时往 `bin\Debug\net10.0\Settings\settings.json` 写一份镜像。发布后没有 .sln 时主目录落在 exe 同级的 `Settings\` |
 | macOS / Linux | 同上（`Environment.SpecialFolder.ApplicationData` 对应目录） |
 | Android | 应用私有目录（`SpecialFolder.ApplicationData`） |
 | Web(WASM) | 浏览器不支持文件系统，配置仅在本次会话内有效，界面会明确提示 |
@@ -213,7 +276,7 @@ dotnet run --project tools/StockLab.SelfTest -- --live
 **数据安全**（配置不放在 bin 里，编译不会丢）：
 
 - **主文件**：解决方案根目录的 `Settings\settings.json`（`D:\VS\Avalonia\StockLab\Settings\settings.json`）——它不在 `bin` 下，`dotnet build` / `Rebuild` / VS「清理」都不会动它。
-- **镜像**：每次保存同时写 `src\StockLab.Desktop\bin\Debug\net8.0\Settings\settings.json`，方便你在调试目录里直接看到、编辑同一份配置。
+- **镜像**：每次保存同时写 `src\StockLab.Desktop\bin\Debug\net10.0\Settings\settings.json`，方便你在调试目录里直接看到、编辑同一份配置。
 - 读取时取两份里**较新且能解析**的一份；任何一份缺失或损坏，都会自动用另一份补回来（镜像缺失时启动即补写）。
 - 同目录保留 `settings.json.bak`（上一版）+ `settings.json.corrupt-时间戳`（损坏快照）。
 - 首次启动生成为空配置（不预置示例持仓）；持仓页左侧有「打开配置目录」按钮。
@@ -294,21 +357,20 @@ dotnet run --project tools/StockLab.SelfTest -- --live
 - **恢复默认**：一键回到出厂排布
 
 布局写入 `settings.json` 的 `layout` 数组（`id` / `visible` / `order`），下次启动沿用；新增卡片只要在 `LayoutCatalog` 里登记一条、视图里给对应控件命名即可参与排序。
-## 自绘窗体（类 Ursa 风格）
+## Lumina 窗口外壳
 
-- 关闭 Windows 原生标题栏（`ExtendClientAreaToDecorationsHint` + `NoChrome`），顶栏即标题栏：左侧图标与名称、中间页面导航、右侧主题切换与窗口按钮
-- 按住顶栏空白处可拖动，双击最大化 / 还原；保留系统缩放与贴边
-- 顶部栏、内容区、面板统一用同一套设计令牌，白天 / 黑夜整体一致，不再出现「深色界面顶一条白标题栏」
+- 桌面主窗口使用 LuminaUI 的 `LuminaWindow`，主体使用 `LuminaShell + LuminaNavigationView`；不再维护旧的自绘标题栏 / 横向顶栏 / 底部导航
+- ≥1500px 展开 232px 侧栏；768–1500px 收成 64px 图标栏；<768px（手机 / 窄窗口）使用抽屉导航，点选后自动收起
+- Windows 使用集成的 Lumina 标题栏（图标、最小化 / 最大化 / 关闭），保留系统拖动、缩放与最大化 / 还原；Android 状态栏 / 导航栏图标随深浅色切换
+- 顶部、内容区与卡片统一使用 Lumina 设计令牌，白天 / 黑夜整体一致，不再出现「深色界面顶一条白标题栏」
 
 ## 白天 / 黑夜主题
 
-顶栏最右侧有 **☀ 白天 / 🌙 黑夜** 按钮（与最小化 / 最大化 / 关闭同一组），点一下整套界面换色：
+顶栏右侧有 **☀ 白天 / 🌙 黑夜** 按钮（侧栏底部和手机抽屉底部也可切换），设置页还提供「跟随系统 / 深色 / 浅色」三态；点一下整套界面换色：
 
 - 两套样式表 `Styles/Theme.Dark.axaml` 与 `Styles/Theme.Light.axaml`，运行时由 `ThemeManager` 整体替换（含输入框、下拉框、滚动条等 Fluent 控件）
 - 代码里生成的 KPI 涨跌色、表格单元格前景、图例用可变画刷（`Palette`），换主题时只改颜色，已绑定的控件自动重绘，不会闪
-- 主题选择写入 `settings.json` 的 `theme` 字段，下次启动沿用
-
-![白天主题](docs/images/screenshot-portfolio-light.png)
+- 主题选择写入 `settings.json` 的 `theme` 字段，下次启动沿用；白天效果见文首 [桌面持仓总览 · 浅色](docs/images/lumina-desktop-light.png)
 
 > 顶栏副标题会显示 ``BUILD MM-dd HH:mm``，可用来确认当前运行的确实是最新编译的版本。
 
@@ -318,7 +380,7 @@ dotnet run --project tools/StockLab.SelfTest -- --live
 
 - 本机装的是**火绒安全软件**，它会把每次重新编译出来的新 exe 当成未知程序询问一次
 - 处理：火绒 → 右上角菜单 → **信任区** → 添加目录 → 选 `D:\VS\Avalonia\StockLab`
-  （或只加 `src\StockLab.Desktop\bin\Debug\net8.0`）
+  （或只加 `src\StockLab.Desktop\bin\Debug\net10.0`）
 - 若行情一直取不到，再到火绒 → 防护中心 → **联网控制** 里给同一个目录放行
 
 > 这类弹窗与 exe 签名、manifest、UAC 都无关；Windows 的提示文字是「未知发布者」，
@@ -345,7 +407,7 @@ Windows 对存放在**低完整性（Low Mandatory Level）**位置的可执行�
   icacls "D:\VS\Avalonia\StockLab" /setintegritylevel (OI)(CI)Medium /T   # 子项残留显式标签时补一刀
   ```
 
-- 验证：`icacls .\StockLab.Desktop.exe | findstr Mandatory` 应显示 `Medium`
+- 验证：`icacls .\JaSeq 持仓统筹.exe | findstr Mandatory` 应显示 `Medium`
 - 一句话判据：把同一个 exe 复制到 `C:\Temp` 再双击 —— **不弹就是目录级问题**，与本项目无关
 
 > 这也解释了「别的项目不弹、只有 `D:\VS` 下的弹」：那些项目位于 `D:\Document` 等
@@ -358,8 +420,8 @@ Windows 对存放在**低完整性（Low Mandatory Level）**位置的可执行�
 
 - 编译时已加 `UnblockBuildOutput` / `UnblockPublishOutput` 目标（`Directory.Build.targets`），
   `bin` 与 `publish` 产物都会自动 `Unblock-File`，本机编译运行不会再弹
-- 手动解除：右键 exe → 属性 → 勾选「解除锁定」，或 `Unblock-File .\StockLab.Desktop.exe`
-- 确认是否带标记：`Get-Item .\StockLab.Desktop.exe -Stream Zone.Identifier`
+- 手动解除：右键 exe → 属性 → 勾选「解除锁定」，或 `Unblock-File .\JaSeq 持仓统筹.exe`
+- 确认是否带标记：`Get-Item .\JaSeq 持仓统筹.exe -Stream Zone.Identifier`
 - 给别人分发时无法靠代码消除，需购买正式代码签名证书（OV/EV）对 exe 签名
 
 ### 3. app.manifest 缺少 `requestedExecutionLevel` 声明
@@ -370,7 +432,7 @@ Windows 对存放在**低完整性（Low Mandatory Level）**位置的可执行�
 `supportedOS`（Vista → Win11）和高 DPI 设置，并移除了 .NET Framework 时代的
 `applicationRequestMinimum` / `PermissionSet`（.NET 8 已不使用 CAS）；
 程序集元信息也已补齐（`Company` / `Product` / `AssemblyTitle`），文件属性里显示
-`JaSeq 股票管理`，不再是 `StockLab.Desktop`。
+`JaSeq 持仓统筹`，不再是 `StockLab.Desktop`。
 
 > 本地开发构建**不签名**，和普通 Avalonia 项目一样双击即可运行。
 > 不要给开发用 exe 加自签名证书 —— 证书不受信任时反而会触发「无法验证发布者」。
@@ -421,6 +483,28 @@ python -m http.server 8099 --directory artifacts/web
 pwsh scripts/build-android.ps1
 ```
 
+### GitHub Releases 免费发布与自动更新（Windows 绿色版）
+
+不需要自建更新服务器：**公开仓库的 GitHub Releases 就是安装包仓库和版本源**，
+`.github/workflows/release.yml` 在 GitHub 免费的 `windows-latest` runner 上构建自包含绿色包并发布。
+首次使用需把仓库设为 **Public**（私有仓库的 Release 资产匿名请求会 404），并确保已启用 Actions。
+
+```powershell
+# 以后每次发版：提交并推送 master 后，打新版本 tag 即可
+git tag v1.0.1
+git push origin v1.0.1
+
+# 也可以在 GitHub 页面 Actions → Release Windows portable → Run workflow，输入 1.0.1
+```
+
+workflow 会生成并发布三个资产：`StockLab-<版本>-win-x64.zip`、同名 `.sha256`、`latest.json`，
+版本号由 tag 注入（不用手改 csproj）。应用内入口在 **设置 → 版本更新**：
+点「检查更新」读取 Release 的 `latest.json`，有新版本时点「下载并更新到 vX」，
+校验 SHA-256 后自动退出、替换程序文件、保留 `Settings` 与 `Logs` 并重启；启动失败会自动回滚。
+只支持可写的 Windows 绿色版目录（不要放到 `bin\Debug` 或只读的 Program Files），其他情况可打开发布页手动下载。
+
+详细步骤、资产格式与排障（404 / 超时 / 更新回滚日志）见 [docs/github-releases.md](docs/github-releases.md)。
+
 **各端注意点**
 
 - 桌面端把日志写入 `程序目录/Logs/`，只读目录会静默降级，不影响使用。
@@ -437,7 +521,7 @@ StockLab/
 ├─ StockLab.sln
 ├─ Directory.Build.props        # 统一 LangVersion / Nullable / 包版本
 ├─ Directory.Build.targets      # 关闭 Avalonia 构建遥测（离线环境会报错）
-├─ global.json                  # 固定 .NET 8 SDK，保证 wasm / android 构建一致
+├─ global.json                  # 固定 .NET 10 SDK，保证 wasm / android 构建一致
 ├─ src/
 │  ├─ StockLab.Core/            # 回测内核（无 UI 依赖，可单独复用）
 │  │  ├─ Models/                # Bar、BarSeries、指数清单、参数、结果、指标、持仓、配置
@@ -529,3 +613,18 @@ dotnet run --project tools/StockLab.SelfTest   # 受限环境 / CI 冒烟
 
 行情来自第三方公开接口，仅用于学习研究，**不构成任何投资建议**。
 历史回测结果不代表未来收益，据此操作风险自担。请遵守各数据平台的接口使用条款，控制请求频率。
+
+## Android 打包（按需手动发布）
+
+桌面开发时的 `dotnet build StockLab.sln` **不包含 Android 项目**（保持 3 秒级构建）。需要出包时再执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-android-release.ps1
+# 指定版本号：
+powershell -ExecutionPolicy Bypass -File scripts\build-android-release.ps1 -Version 1.0.1 -VersionCode 2
+```
+
+产物：`dist\JaSeq 持仓统筹.apk`（Release，47 MB 左右，用 `keystore\stocklab.jks` 签名）。
+
+- 签名配置由 `keystore\signing.props` 注入（从 `keystore\keystore-secrets.txt` 生成，均不入库）；文件不存在时退回调试签名
+- 单独构建 Android 项目（Debug）只产出 `bin\Debug\net10.0-android\*-Signed.apk`，不会再自动覆盖 `dist`

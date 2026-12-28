@@ -31,6 +31,9 @@ public enum AppPage
 
     /// <summary>设置（快捷键 / 数据源优先级 / 外观）。</summary>
     Settings = 2,
+
+    /// <summary>连板天梯（放大页）。</summary>
+    Ladder = 3,
 }
 
 /// <summary>
@@ -138,6 +141,10 @@ public class MainViewModel : ViewModelBase
     /// <summary>全局单例，与参考项目保持一致的静态入口。</summary>
     public static MainViewModel Instance { get; } = new();
 
+    /// <summary>是否桌面外壳：只有桌面才显示最小化 / 最大化 / 关闭按钮。</summary>
+    public bool IsDesktopShell =>
+        Avalonia.Application.Current?.ApplicationLifetime
+            is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
     public MainViewModel()
     {
         _service = new BacktestService(_market);
@@ -163,6 +170,11 @@ public class MainViewModel : ViewModelBase
         ShowPortfolioCommand = new RelayCommand(_ => SetPage(AppPage.Portfolio));
         ShowBacktestCommand = new RelayCommand(_ => SetPage(AppPage.Backtest));
         ShowSettingsCommand = new RelayCommand(_ => SetPage(AppPage.Settings));
+        ShowLadderCommand = new RelayCommand(_ =>
+        {
+            SetPage(AppPage.Ladder);
+            _ = Portfolio.RefreshLimitUpAsync();
+        });
         ToggleThemeCommand = new RelayCommand(_ => ToggleTheme());
         Settings = new SettingsViewModel(
             () => new AppSettings
@@ -170,17 +182,18 @@ public class MainViewModel : ViewModelBase
                 HotkeyToggleFloat = _hotkeyToggleFloat,
                 RealtimePriority = _realtimePriority,
                 DailyPriority = _dailyPriority,
+                ShowHelpHints = _showHelpHints,
             },
             () =>
             {
                 _hotkeyToggleFloat = Settings.HotkeyText;
                 _realtimePriority = Settings.RealtimePriority.Select(p => p.Id).ToList();
                 _dailyPriority = Settings.DailyPriority.Select(p => p.Id).ToList();
+                _showHelpHints = Settings.ShowHelpHints;
+                Portfolio.ShowHelpHints = _showHelpHints;
                 SaveSettings();
             },
-            ids => Portfolio.SetRealtimePriority(ids),
-            () => _aiSettings,
-            () => SaveSettings());
+            ids => Portfolio.SetRealtimePriority(ids));
 
         Portfolio = new PortfolioViewModel(() => SelectedSource, RequestSave, () => SettingsDirectory, _market);
         Portfolio.HoldingsChanged += (_, _) => SyncWatchlistFromHoldings(dropLegacyDefaults: false);
@@ -254,11 +267,14 @@ public class MainViewModel : ViewModelBase
     /// <summary>切换到「设置」页。</summary>
     public RelayCommand ShowSettingsCommand { get; }
 
+    /// <summary>切换到「连板天梯」页。</summary>
+    public RelayCommand ShowLadderCommand { get; }
+
     /// <summary>切换白天 / 黑夜主题。</summary>
     public RelayCommand ToggleThemeCommand { get; }
 
     /// <summary>顶栏显示的构建标识（确认是否跑的是最新编译）。</summary>
-    public string BuildStampText => "HOLDINGS · QUANT · BACKTEST · " + BuildInfo.Text;
+    public string BuildStampText => "持仓统筹 · 量化回测 · 连板天梯";
 
     /// <summary>主题按钮文案。</summary>
     public string ThemeButtonText => ThemeManager.IsDark ? "☀ 白天" : "🌙 黑夜";
@@ -287,8 +303,11 @@ public class MainViewModel : ViewModelBase
 
     private List<string> _realtimePriority = new();
 
-    private AiSettings _aiSettings = new();
+    // 主题模式的原始配置值（system / dark / light）。ThemeManager.Current 是解析后的深浅色，
+    // 用原始值才能让设置页的「跟随系统」保持选中。
+    private string _themeMode = ThemeManager.System;
 
+    private bool _showHelpHints = true;
 
     private List<string> _dailyPriority = new();
 
@@ -296,10 +315,106 @@ public class MainViewModel : ViewModelBase
 
     public bool IsBacktestPage => _activePage == AppPage.Backtest;
 
+    /// <summary>天梯页是否可见。</summary>
+
+
+    private bool _isMobileLayout;
+
+    /// <summary>手机竖屏布局（宽度小于阈值时由视图设置）。</summary>
+    public bool IsMobileLayout
+    {
+        get => _isMobileLayout;
+        set
+        {
+            if (SetProperty(ref _isMobileLayout, value))
+            {
+                OnPropertyChanged(nameof(IsDesktopLayout), nameof(IsMobilePortfolio), nameof(IsDesktopPortfolio),
+            nameof(IsMobileLadder), nameof(IsDesktopLadder));
+            }
+        }
+    }
+
+    /// <summary>桌面布局（默认）。</summary>
+    public bool IsDesktopLayout => !_isMobileLayout;
+
+    /// <summary>移动端持仓页。</summary>
+    public bool IsMobilePortfolio => _isMobileLayout && _activePage == AppPage.Portfolio;
+
+    /// <summary>桌面端持仓页。</summary>
+    public bool IsDesktopPortfolio => !_isMobileLayout && _activePage == AppPage.Portfolio;
+
+    /// <summary>移动端连板天梯页。</summary>
+    public bool IsMobileLadder => _isMobileLayout && _activePage == AppPage.Ladder;
+
+    /// <summary>桌面端连板天梯页。</summary>
+    public bool IsDesktopLadder => !_isMobileLayout && _activePage == AppPage.Ladder;
+
+    public bool IsLadderPage => _activePage == AppPage.Ladder;
+
     /// <summary>回测页是否已有结果。</summary>
     public bool HasResult => !string.IsNullOrEmpty(ResultCode);
 
     private AppPage _activePage = AppPage.Portfolio;
+
+    /// <summary>LuminaUI 侧边导航的选中键（与当前页面双向同步）。</summary>
+    public string NavigationKey
+    {
+        get => _activePage switch
+        {
+            AppPage.Backtest => "backtest",
+            AppPage.Ladder => "ladder",
+            AppPage.Settings => "settings",
+            _ => "portfolio",
+        };
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return;
+            }
+
+            switch (value.Trim().ToLowerInvariant())
+            {
+                case "backtest":
+                    SetPage(AppPage.Backtest);
+                    break;
+                case "ladder":
+                    if (IsLadderPage)
+                    {
+                        _ = Portfolio.RefreshLimitUpAsync();
+                    }
+                    else
+                    {
+                        ShowLadderCommand.Execute(null);
+                    }
+                    break;
+                case "settings":
+                    SetPage(AppPage.Settings);
+                    break;
+                default:
+                    SetPage(AppPage.Portfolio);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>当前页标题（LuminaShell 顶部标题区）。</summary>
+    public string PageTitle => _activePage switch
+    {
+        AppPage.Backtest => "回测分析",
+        AppPage.Ladder => "连板天梯",
+        AppPage.Settings => "设置",
+        _ => "持仓总览",
+    };
+
+    /// <summary>当前页副标题（LuminaShell 顶部标题区）。</summary>
+    public string PageSubtitle => _activePage switch
+    {
+        AppPage.Backtest => "偏离率与均线策略研究",
+        AppPage.Ladder => "涨停复盘 · 连板梯队 · 昨日对照",
+        AppPage.Settings => "行情源、外观与数据管理",
+        _ => "持仓、盈亏与盘中监测",
+    };
 
     private void SetPage(AppPage page)
     {
@@ -309,7 +424,10 @@ public class MainViewModel : ViewModelBase
         }
 
         _activePage = page;
-        OnPropertyChanged(nameof(IsPortfolioPage), nameof(IsBacktestPage), nameof(IsSettingsPage));
+        OnPropertyChanged(nameof(IsPortfolioPage), nameof(IsBacktestPage), nameof(IsSettingsPage), nameof(IsLadderPage),
+            nameof(NavigationKey), nameof(PageTitle), nameof(PageSubtitle),
+            nameof(IsMobilePortfolio), nameof(IsDesktopPortfolio),
+            nameof(IsMobileLadder), nameof(IsDesktopLadder));
 
         if (page == AppPage.Backtest && !HasResult)
         {
@@ -558,6 +676,99 @@ public class MainViewModel : ViewModelBase
 
     // ==================== 生命周期 ====================
 
+    /// <summary>导出配置文件到用户选择的位置（手机可存到「下载」/微信文件传输助手）。</summary>
+    public async Task<string> ExportSettingsAsync()
+    {
+        if (_storageProvider is null)
+        {
+            return "当前平台不支持导出";
+        }
+
+        var location = StockLab.Core.Storage.SettingsLocator.Resolve();
+        var source = location.FilePath;
+        if (source is null || !File.Exists(source))
+        {
+            return "还没有可导出的配置";
+        }
+
+        try
+        {
+            var file = await _storageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "导出配置",
+                SuggestedFileName = $"JaSeq-settings-{DateTime.Now:yyyyMMdd-HHmm}.json",
+                FileTypeChoices = new[] { new FilePickerFileType("JSON") { Patterns = new[] { "*.json" } } },
+            });
+
+            if (file is null)
+            {
+                return "已取消";
+            }
+
+            await using var target = await file.OpenWriteAsync();
+            await using var src = File.OpenRead(source);
+            await src.CopyToAsync(target);
+            return "已导出：" + file.Name;
+        }
+        catch (Exception ex)
+        {
+            Common.AppLog.Error("导出配置失败", ex);
+            return "导出失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>从文件导入配置（覆盖当前配置，建议先导出备份）。</summary>
+    public async Task<string> ImportSettingsAsync()
+    {
+        if (_storageProvider is null)
+        {
+            return "当前平台不支持导入";
+        }
+
+        var location = StockLab.Core.Storage.SettingsLocator.Resolve();
+        if (location.Directory is null)
+        {
+            return "当前平台没有可写配置目录";
+        }
+
+        try
+        {
+            var files = await _storageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "导入配置",
+                AllowMultiple = false,
+                FileTypeFilter = new[] { new FilePickerFileType("JSON") { Patterns = new[] { "*.json" } } },
+            });
+
+            if (files.Count == 0)
+            {
+                return "已取消";
+            }
+
+            await using var src = await files[0].OpenReadAsync();
+            using var reader = new StreamReader(src);
+            var json = await reader.ReadToEndAsync();
+
+            var restored = System.Text.Json.JsonSerializer.Deserialize<Core.Models.AppSettings>(json);
+            if (restored is null)
+            {
+                return "文件内容无法识别";
+            }
+
+            Directory.CreateDirectory(location.Directory);
+            await File.WriteAllTextAsync(Path.Combine(location.Directory, "settings.json"), json);
+
+            ApplySettings(restored);
+            _settingsStore.Save(restored);
+            await Portfolio.RefreshAsync().ConfigureAwait(true);
+            return "已导入：" + files[0].Name;
+        }
+        catch (Exception ex)
+        {
+            Common.AppLog.Error("导入配置失败", ex);
+            return "导入失败：" + ex.Message;
+        }
+    }
     /// <summary>注入文件选择器（由桌面/网页/安卓宿主在窗口创建后调用）。</summary>
     public void AttachStorageProvider(IStorageProvider? storageProvider)
     {
@@ -1189,13 +1400,16 @@ public class MainViewModel : ViewModelBase
         _realtimePriority = settings.RealtimePriority ?? new List<string>();
         _dailyPriority = settings.DailyPriority ?? new List<string>();
         Portfolio.SetRealtimePriority(_realtimePriority);
-        _aiSettings = settings.Ai ?? new AiSettings();
-        _aiSettings.MergeDefaults();
-        Portfolio.ApplyAiSettings(_aiSettings);
+        _showHelpHints = settings.ShowHelpHints;
+        Portfolio.ShowHelpHints = _showHelpHints;
         Portfolio.ApplyWatchItems(settings.WatchItems ?? new List<WatchItem>());
+        Portfolio.ApplyTrades(settings.Trades ?? new List<TradeEntry>());
+        Portfolio.ApplyAlerts(settings.Alerts ?? new List<AlertRule>());
         Core.Data.DataProviderRegistry.ApplyPriority(_dailyPriority);
         Settings.Reload();
-        ThemeManager.Apply(settings.Theme);
+        _themeMode = string.IsNullOrWhiteSpace(settings.Theme) ? ThemeManager.System : settings.Theme!;
+        ThemeManager.Apply(_themeMode);
+        Settings.NotifyThemeChanged();
         OnPropertyChanged(nameof(ThemeButtonText));
 
         foreach (var item in Watchlist)
@@ -1374,12 +1588,14 @@ public class MainViewModel : ViewModelBase
             Parameters = parameters,
             ProviderId = SelectedSource?.ProviderId ?? string.Empty,
             Theme = ThemeManager.Current,
-            Ai = _aiSettings,
             WatchItems = Portfolio.ExportWatchItems().ToList(),
+            Trades = Portfolio.Trades.ToList(),
+            Alerts = Portfolio.Alerts.ToList(),
             Layout = Portfolio.ExportLayout(),
             HotkeyToggleFloat = _hotkeyToggleFloat,
             RealtimePriority = _realtimePriority,
             DailyPriority = _dailyPriority,
+            ShowHelpHints = _showHelpHints,
             Portfolio = Portfolio.CollectSettings(),
         };
 

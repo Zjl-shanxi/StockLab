@@ -1,0 +1,195 @@
+name: Release Windows portable
+
+# 免费发布：公开仓库 + GitHub-hosted windows runner + GitHub Releases。
+# - 推送 v1.2.3 形式的 tag 自动构建自包含 win-x64 zip，并发布为 Latest Release。
+# - 也可以手动运行（Actions -> Release Windows portable -> Run workflow），输入 1.2.3。
+# 资产：StockLab-<version>-win-x64.zip、同名 .sha256、latest.json（应用检查更新只读取 latest.json）。
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '发布版本号（不带 v，例如 1.0.1）'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stocklab-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version and tag
+        id: version
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EVENT_NAME -eq 'workflow_dispatch') {
+            $version = ([string]$env:INPUT_VERSION).Trim().TrimStart('v', 'V')
+            $tag = 'v' + $version
+          }
+          else {
+            $tag = $env:REF_NAME
+            $version = $tag.Substring(1)
+          }
+
+          if ($version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
+            throw "Version must be MAJOR.MINOR.PATCH without leading zeros, got '$version'."
+          }
+          if ($tag -cne ('v' + $version)) {
+            throw "Tag must be exactly v$version, got '$tag'."
+          }
+
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Building StockLab $tag"
+
+      - name: Setup .NET from global.json
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Publish and package Windows x64
+        id: package
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stageRoot = Join-Path $env:RUNNER_TEMP 'stocklab-release'
+          if (Test-Path -LiteralPath $stageRoot) { Remove-Item -LiteralPath $stageRoot -Recurse -Force }
+
+          # Compress-Archive -Path appDir 会把 StockLab/ 目录本身放进 zip；更新器会自动定位包内 exe 所在目录。
+          $appDir = Join-Path $stageRoot 'StockLab'
+          New-Item -ItemType Directory -Force -Path $appDir | Out-Null
+
+          & dotnet publish 'src/StockLab.Desktop/StockLab.Desktop.csproj' `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:Version=$env:VERSION `
+            -p:ContinuousIntegrationBuild=true `
+            -p:PublishReadyToRun=true `
+            -p:PublishSingleFile=false `
+            -p:DebugType=None `
+            -p:DebugSymbols=false `
+            -o $appDir
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
+
+          # 发布 zip 不带调试符号，也不带开发机的 Settings / Logs / 更新缓存。
+          Get-ChildItem -LiteralPath $appDir -Recurse -File -Filter '*.pdb' -ErrorAction SilentlyContinue |
+            Remove-Item -Force -ErrorAction SilentlyContinue
+          foreach ($name in @('Settings', 'Logs', '.stocklab-updates')) {
+            $localData = Join-Path $appDir $name
+            if (Test-Path -LiteralPath $localData) { Remove-Item -LiteralPath $localData -Recurse -Force }
+          }
+
+          $exePath = Join-Path $appDir 'JaSeq 持仓统筹.exe'
+          if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
+            throw 'Published output is missing JaSeq 持仓统筹.exe'
+          }
+
+          $zipName = "StockLab-$($env:VERSION)-win-x64.zip"
+          $zipPath = Join-Path $stageRoot $zipName
+          Compress-Archive -Path $appDir -DestinationPath $zipPath -CompressionLevel Optimal
+
+          $zipInfo = Get-Item -LiteralPath $zipPath
+          $sha256 = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $repo = $env:GITHUB_REPOSITORY
+          $zipUrl = "https://github.com/$repo/releases/download/$($env:TAG)/$zipName"
+
+          # 应用只读取 latest.json：固定最新 Release 的下载路径，避免 GitHub API 的 60 次/小时限额。
+          $manifest = [ordered]@{
+            version    = $env:VERSION
+            tag        = $env:TAG
+            releaseUrl = "https://github.com/$repo/releases/tag/$($env:TAG)"
+            publishedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+            assets     = @{
+              'win-x64' = [ordered]@{
+                file   = $zipName
+                size   = $zipInfo.Length
+                sha256 = $sha256
+                url    = $zipUrl
+              }
+            }
+          }
+
+          $manifestPath = Join-Path $stageRoot 'latest.json'
+          $utf8NoBom = [Text.UTF8Encoding]::new($false)
+          [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 6), $utf8NoBom)
+
+          $shaPath = Join-Path $stageRoot ($zipName + '.sha256')
+          [IO.File]::WriteAllText($shaPath, ("$sha256  $zipName`n"), [Text.ASCIIEncoding]::new())
+
+          Write-Host "Packaged $zipName ($($zipInfo.Length) bytes), SHA-256 $sha256"
+          "zip=$zipPath" >> $env:GITHUB_OUTPUT
+          "sha_file=$shaPath" >> $env:GITHUB_OUTPUT
+          "manifest=$manifestPath" >> $env:GITHUB_OUTPUT
+          "zip_name=$zipName" >> $env:GITHUB_OUTPUT
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StockLab-${{ steps.version.outputs.version }}-win-x64
+          path: |
+            ${{ steps.package.outputs.zip }}
+            ${{ steps.package.outputs.sha_file }}
+            ${{ steps.package.outputs.manifest }}
+          if-no-files-found: error
+
+      - name: Publish draft, upload assets, then mark as latest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          ZIP_PATH: ${{ steps.package.outputs.zip }}
+          SHA_PATH: ${{ steps.package.outputs.sha_file }}
+          MANIFEST_PATH: ${{ steps.package.outputs.manifest }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $tag = $env:TAG
+
+          # Rerun safety: only a leftover DRAFT may be replaced. Never overwrite a published release/tag.
+          $existingDraft = & gh release view $tag --json isDraft --jq '.isDraft' 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            if (([string]$existingDraft).Trim() -eq 'true') {
+              Write-Host "Removing leftover draft release $tag"
+              & gh release delete $tag --yes --cleanup-tag=false
+              if ($LASTEXITCODE -ne 0) { throw "Could not delete leftover draft release $tag" }
+            }
+            else {
+              throw "Release $tag is already published. Bump the version and push a new tag instead."
+            }
+          }
+
+          # Draft keeps latest/download/latest.json consistent: only full assets become visible on publish.
+          & gh release create $tag $env:ZIP_PATH $env:SHA_PATH $env:MANIFEST_PATH `
+            --draft `
+            --title "JaSeq StockLab $tag" `
+            --generate-notes `
+            --target $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed for $tag" }
+
+          & gh release edit $tag --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { throw "gh release edit failed for $tag; the release remains a draft." }
+
+          Write-Host "Released $tag"
+          Write-Host "Assets: StockLab-$($env:VERSION)-win-x64.zip, its .sha256, latest.json"

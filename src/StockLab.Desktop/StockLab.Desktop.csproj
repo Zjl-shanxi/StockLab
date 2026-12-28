@@ -2,9 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>StockLab.Desktop</RootNamespace>
-    <AssemblyName>StockLab.Desktop</AssemblyName>
+    <AssemblyName>JaSeq 持仓统筹</AssemblyName>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
@@ -14,13 +14,11 @@
       程序集信息：任务管理器、文件属性、安全提示读取的是这些字段。
       不填会显示 StockLab.Desktop，看起来像「未知程序」。
     -->
-    <AssemblyTitle>JaSeq 股票管理</AssemblyTitle>
-    <Product>JaSeq 股票管理</Product>
+    <AssemblyTitle>JaSeq 持仓统筹</AssemblyTitle>
+    <Product>JaSeq 持仓统筹</Product>
     <Company>JaSeq</Company>
     <Copyright>© 2026 JaSeq</Copyright>
-    <Version>1.0.0</Version>
-    <FileVersion>1.0.0.0</FileVersion>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <!-- 版本号统一由根目录 Directory.Build.props 提供；CI 通过 -p:Version=1.0.1 覆盖所有程序集。 -->
     <NeutralLanguage>zh-Hans</NeutralLanguage>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
   </PropertyGroup>
@@ -33,7 +31,6 @@
     <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Serilog" Version="4.3.0" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
-    <PackageReference Condition="'$(Configuration)' == 'Debug'" Include="Avalonia.Diagnostics" Version="$(AvaloniaVersion)" />
   </ItemGroup>
 
   <ItemGroup>

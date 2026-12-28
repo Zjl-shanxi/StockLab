@@ -35,6 +35,30 @@ public sealed class LimitUpStock
     /// <summary>断板：曾涨停但最终没封住（来自炸板池）。</summary>
     public bool IsFailed { get; init; }
 
+    /// <summary>封单金额（元）。</summary>
+    public long Fund { get; init; }
+
+    /// <summary>统计区间天数（N 天 M 板里的 N）。</summary>
+    public int StatDays { get; init; }
+
+    /// <summary>区间内涨停次数（N 天 M 板里的 M）。</summary>
+    public int StatCount { get; init; }
+
+    /// <summary>「N天M板」文本。</summary>
+    public string TianBoardText => StatDays > 0 && StatCount > 0 ? $"{StatDays}天{StatCount}板" : $"{Boards}板";
+
+    /// <summary>封单金额（亿），没有则空。</summary>
+    public string FundText => Fund <= 0 ? string.Empty : (Fund / 1e8).ToString("0.00") + "亿";
+
+    /// <summary>板型：一字 / T字 / 换手板。</summary>
+    public string Pattern => IsFailed
+        ? "断板"
+        : IsOneLine
+            ? "一字板"
+            : OpenTimes > 0 && SealTime.CompareTo("09:25:00") <= 0
+                ? "T字板"
+                : "换手板";
+
     /// <summary>角标文本（一字 / 断板 / 回封）。</summary>
     public string Badge => IsFailed ? "断板" : IsOneLine ? "一字" : OpenTimes > 0 ? "回封" : string.Empty;
 
@@ -66,6 +90,9 @@ public sealed class LimitUpSnapshot
 
     /// <summary>梯队（高板在前）。</summary>
     public IReadOnlyList<LadderGroup> Ladders { get; init; } = Array.Empty<LadderGroup>();
+
+    /// <summary>炸板池里的股票（曾涨停、最终没封住），用于区分「炸板」与「断板」。</summary>
+    public IReadOnlyList<LimitUpStock> FailedStocks { get; init; } = Array.Empty<LimitUpStock>();
 
     /// <summary>数据日期。</summary>
     public string Date { get; init; } = string.Empty;
