@@ -483,10 +483,10 @@ python -m http.server 8099 --directory artifacts/web
 pwsh scripts/build-android.ps1
 ```
 
-### GitHub Releases 免费发布与自动更新（Windows 绿色版）
+### GitHub Releases 免费发布与安装（PC + Android）
 
 不需要自建更新服务器：**公开仓库的 GitHub Releases 就是安装包仓库和版本源**，
-`.github/workflows/release.yml` 在 GitHub 免费的 `windows-latest` runner 上构建自包含绿色包并发布。
+`.github/workflows/release.yml` 在 GitHub 免费的 `windows-latest` runner 上同时构建 PC 自包含绿色包和已签名的 Android 安装包并发布。
 首次使用需把仓库设为 **Public**（私有仓库的 Release 资产匿名请求会 404），并确保已启用 Actions。
 
 ```powershell
@@ -494,14 +494,18 @@ pwsh scripts/build-android.ps1
 git tag v1.0.1
 git push origin v1.0.1
 
-# 也可以在 GitHub 页面 Actions → Release Windows portable → Run workflow，输入 1.0.1
+# 也可以在 GitHub 页面 Actions → Release PC and Android → Run workflow，输入 1.0.1
 ```
 
-workflow 会生成并发布三个资产：`StockLab-<版本>-win-x64.zip`、同名 `.sha256`、`latest.json`，
-版本号由 tag 注入（不用手改 csproj）。应用内入口在 **设置 → 版本更新**：
-点「检查更新」读取 Release 的 `latest.json`，有新版本时点「下载并更新到 vX」，
-校验 SHA-256 后自动退出、替换程序文件、保留 `Settings` 与 `Logs` 并重启；启动失败会自动回滚。
-只支持可写的 Windows 绿色版目录（不要放到 `bin\Debug` 或只读的 Program Files），其他情况可打开发布页手动下载。
+版本号由 tag 注入（不用手改 csproj），资产用文件名明确区分两个平台：
+
+| 平台 | Release 下载资产 | 安装方式 |
+|------|------------------|----------|
+| **PC · Windows 10/11 x64** | `StockLab-<版本>-pc-win-x64.zip` | 解压整个文件夹到有写入权限的位置，运行 `JaSeq 持仓统筹.exe`。内置 **设置 → 版本更新**：点「检查更新」读取 `latest.json`，有新版本时点「下载并更新到 vX」，校验 SHA-256 后自动重启、保留 `Settings` / `Logs`，启动失败自动回滚 |
+| **Android 14+** | `StockLab-<版本>-android.apk` | 把 APK 传到手机，允许「安装未知应用」后安装。CI 用仓库 Secrets 中的个人签名密钥签名，与旧版同签名可直接覆盖升级；Android 端暂不支持应用内自动更新 |
+
+另外还有两份同名 `.sha256` 校验文件与机器可读更新清单 `latest.json`（PC 更新器只读取其中的 `win-x64` 键）。
+PC 自动替换只支持可写的 Windows 绿色版目录（不要放到 `bin\Debug` 或只读的 Program Files），其他情况可打开发布页手动下载。
 
 详细步骤、资产格式与排障（404 / 超时 / 更新回滚日志）见 [docs/github-releases.md](docs/github-releases.md)。
 

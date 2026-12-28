@@ -1,8 +1,8 @@
 # GitHub Releases 免费发布与应用内更新
 
-StockLab 的版本更新不需要服务器、不需要数据库，也不消耗 GitHub API 配额：
-**公开仓库的 GitHub Releases 同时充当安装包托管、版本清单和应用内更新源**；
-GitHub Actions 的 `windows-latest` 托管 runner 负责构建、打包、校验和发布。
+StockLab 的 PC / Android 安装包发布不需要服务器、不需要数据库；PC 的应用内更新也不消耗 GitHub API 配额：
+**公开仓库的 GitHub Releases 同时充当 PC 绿色包与 Android APK 的安装包托管、版本清单和 PC 应用内更新源**；
+GitHub Actions 的 `windows-latest` 托管 runner 负责构建、签名、打包、校验和发布。
 
 > 当前代码固定仓库为 `Zjl-shanxi/StockLab`（见 `GitHubReleasesUpdater.DefaultOwner / DefaultRepository`）。
 > 仓库已改名或改用其他账号时，需要同时改这两个常量。
@@ -14,15 +14,16 @@ GitHub Actions 的 `windows-latest` 托管 runner 负责构建、打包、校验
 维护者：推送版本 tag v1.0.1（或手动运行 Actions）
           │
           ▼
-GitHub Actions（.github/workflows/release.yml）
-  dotnet publish 自包含 win-x64绿色版（无需用户装 .NET）
-  → StockLab-1.0.1-win-x64.zip
-  → 同名 .sha256 文件
-  → latest.json（版本、tag、zip 大小、SHA-256、下载地址）
-  → 创建 draft Release，上传全部资产，再发布为 Latest Release
+GitHub Actions（.github/workflows/release.yml，名字 Release PC and Android）
+  PC：dotnet publish 自包含 win-x64 绿色版（无需用户装 .NET）
+    → StockLab-1.0.1-pc-win-x64.zip + 同名 .sha256
+  Android 14+：用仓库 Secrets 中的个人 keystore 签名 release APK
+    → StockLab-1.0.1-android.apk + 同名 .sha256
+  → latest.json（版本、tag、两个平台的资产大小、SHA-256、下载地址）
+  → 创建 draft Release，上传全部资产与发布说明，再发布为 Latest Release
           │
           ▼
-已安装的 StockLab：设置 →「版本更新」→「检查更新」
+PC 已安装的 StockLab：设置 →「版本更新」→「检查更新」
   读取 https://github.com/Zjl-shanxi/StockLab/releases/latest/download/latest.json
   ├─ 没有最新版本 → 提示已是最新
   └─ 有最新版本 →「下载并更新到 v1.0.1」
@@ -31,11 +32,14 @@ GitHub Actions（.github/workflows/release.yml）
           │
           ▼
 新版本启动 8 秒仍存活 → 删除旧版本备份；启动失败 → 自动回滚并重新打开旧版本
+
+Android 14+ 用户：从 Releases 下载 StockLab-1.0.1-android.apk → 允许安装未知应用 → 安装 / 覆盖升级
+（Android 端暂不支持应用内自动更新；文件名带 android.apk 或 pc-win-x64.zip，页面不会混在一起）
 ```
 
-更新器只访问 `releases/latest/download/latest.json` 与 zip 的 Release 下载地址，不调用
+PC 更新器只访问 `releases/latest/download/latest.json` 与 `assets["win-x64"]` 指向的 zip 的 Release 下载地址，不调用
 `api.github.com`，因此不会碰到未登录 API 的每小时限额。`latest.json` 内同时带 SHA-256，
-下载后的文件必须与它匹配才会解压、安装；下载完整性与版本源码都依赖 GitHub 发布的 Release。
+下载后的文件必须与它匹配才会解压、安装；下载完整性与版本源码都依赖 GitHub 发布的 Release。Android 端目前只走发布页下载 APK。
 
 ## 首次启用（维护者只需做一次）
 
@@ -45,30 +49,52 @@ GitHub Actions（.github/workflows/release.yml）
 2. **把以下新增内容提交并推送到 `master`**：
    - `.github/workflows/release.yml`（本方案唯一的发布自动化配置）
    - `src/StockLab.Core/Updates/`（更新器、模型、内嵌替换脚本）
-   - `src/StockLab.UI/SettingsView*`、`SettingsViewModel` 的更新卡片
+   - `src/StockLab.UI/Views/SettingsView*`、`SettingsViewModel` 的更新卡片
    - `src/StockLab.Desktop/Program.cs` 的更新服务注册、`StockLab.Desktop.csproj` / `Directory.Build.props` 的版本来源
    - `tests/StockLab.Tests/UpdateTests.cs` 以及本文档、README 的说明
-3. **打开 Actions**：仓库 Actions 已在仓库存在，新增 workflow 推到默认分支后即可在 Actions 页看到
-   `Release Windows portable`。不要关闭仓库的 Actions；workflow 已声明 `permissions: contents: write`，
-   使用自动生成的 `GITHUB_TOKEN` 发布 Release，不需要另外配置 secret。
-4. **发布第一个带更新器的版本**。当前源码版本为 `1.0.0`，第一次可推 tag `v1.0.0`：
+3. **打开 Actions 并配置 Android 签名 Secrets**：新增 workflow 推到默认分支后即可在 Actions 页看到
+   `Release PC and Android`。不要关闭仓库的 Actions；workflow 声明 `permissions: contents: write`，
+   发布 Release 使用自动生成的 `GITHUB_TOKEN`。Android APK 另需仓库级 Actions secrets（Settings →
+   Secrets and variables → Actions → New repository secret）：
+
+   | Secret 名 | 值 |
+   |-----------|-----|
+   | `ANDROID_KEYSTORE_BASE64` | `keystore\stocklab.jks` 整个文件的 Base64（单行） |
+   | `ANDROID_KEY_ALIAS` | `keystore\keystore-secrets.txt` 里的 `alias` |
+   | `ANDROID_KEY_PASSWORD` | 同文件的 `keypass` |
+   | `ANDROID_STORE_PASSWORD` | 同文件的 `storepass` |
+
+   PowerShell 生成 Base64（只用于贴进 GitHub secret，不要写进仓库）：
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes('keystore\stocklab.jks'))
+   ```
+
+   workflow 只在 Windows runner 的临时工作区还原 `keystore/stocklab.jks` 与 `keystore-secrets.txt`，构建结束即删除；
+   Secrets 内容不会进入 artifact，也不要提交这两个文件。当前仓库已经配置好这 4 个 secrets；换 keystore 时需同步更新，
+   否则已安装用户无法覆盖升级（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`）。
+4. **发布两个平台都有的版本**。当前已发布的 `v1.0.0` 是最初的 PC 单平台包；更新 workflow 后发 `v1.0.1`（或下一个版本）：
 
    ```powershell
    git status
    git add <确认要发布的文件，例如 .github/workflows/release.yml、src/StockLab.Core/Updates、相关 UI / 测试 / 文档改动>
-   git commit -m "feat: GitHub Releases auto update"
+   git commit -m "feat: GitHub Releases auto update for PC and Android"
    git push origin master
-   git tag v1.0.0
-   git push origin v1.0.0
+   git tag v1.0.1
+   git push origin v1.0.1
    ```
 
    > 本机工作区里可能还有其它未提交改动；上面的 `git add` 只是示意，请只提交你确认的内容，
    > 不要为了发版把无关改动一并提交。当前已有安装目录里的旧程序没有更新器，需要先从 Releases
-   > 下载一次 v1.0.0 完整 zip，之后才能使用设置页里的应用内更新。
+   > 下载一次带更新器的 PC 完整 zip，之后才能使用设置页里的应用内更新。
 
-Actions → `Release Windows portable` 运行结束后，Releases 页面应看到已发布的 Release 和三个资产：
-`StockLab-1.0.0-win-x64.zip`、同名 `.sha256`、`latest.json`。把 zip 解压到用户可写的独立文件夹，
-运行其中的 `JaSeq 持仓统筹.exe`。
+Actions → `Release PC and Android` 运行结束后，Releases 页面应看到已发布的 Release、发布说明和五个资产：
+
+- PC：`StockLab-1.0.1-pc-win-x64.zip`、同名 `.sha256`
+- Android：`StockLab-1.0.1-android.apk`、同名 `.sha256`
+- 共用：`latest.json`
+
+把 PC zip 解压到用户可写的独立文件夹，运行其中的 `JaSeq 持仓统筹.exe`；Android APK 直接传到 Android 14+ 手机安装。
 
 ## 以后如何发新版本
 
@@ -80,10 +106,12 @@ git tag v1.0.1
 git push origin v1.0.1
 ```
 
-也可以在 GitHub 页面手动发布：Actions → `Release Windows portable` → Run workflow → 输入 `1.0.1`
+也可以在 GitHub 页面手动发布：Actions → `Release PC and Android` → Run workflow → 输入 `1.0.1`
 （不带 v）。workflow 会以当前所选分支的提交为发布目标，自动创建 tag `v1.0.1`。
 **不需要手工改 `Directory.Build.props` 的版本号**：CI 会把 `-p:Version=<tag 去掉 v>` 传给整个构建，
-把 exe / DLL 的版本号写进产物，应用内显示与更新比较都以它为准。
+把 exe / DLL 的版本号写进产物，PC 应用内显示与更新比较都以它为准。Android 的 `versionName` 同样取版本号，
+`versionCode` 自动算成 `major*1000000 + minor*1000 + patch`（例如 v1.0.1 → `1000001`，只接受 minor / patch ≤ 999、major ≤ 2100）；
+版本递增后 Android 可直接覆盖安装升级。
 
 发版规则：
 
@@ -94,7 +122,17 @@ git push origin v1.0.1
 - `.github/workflows/release.yml` 会先在 draft 上上传全部资产，再 `gh release edit --latest` 公开，
   避免用户刚好看到半套资产而下载失败。
 
-## 用户侧怎么用
+## 用户侧怎么用：先选对安装包
+
+| 平台 | 在 Releases 下载哪个 | 怎么安装 |
+|------|----------------------|----------|
+| **PC（Windows 10/11 x64）** | `StockLab-<版本>-pc-win-x64.zip` | 解压整个文件夹到可写目录 → 运行 `JaSeq 持仓统筹.exe`。首次安装后可在设置页应用内更新 |
+| **Android 14+** | `StockLab-<版本>-android.apk` | 传到手机 → 允许浏览器 / 文件管理器「安装未知应用」→ 点 APK 安装。用同一 keystore 签名，与旧版本可覆盖升级；暂不支持应用内自动更新 |
+
+Android 安装包不需要解压，也不要下载 PC 的 zip（PC zip 里是可执行程序，不是安卓安装包）。
+Android 用户更新版本时重新从 Releases 下载最新 `android.apk` 覆盖安装即可；升级前可先 `设置 → 数据备份 → 导出配置`。
+
+### PC 应用内自动更新
 
 设置页里的「版本更新」卡片（当前 LuminaUI 截图）：
 
@@ -108,7 +146,7 @@ git push origin v1.0.1
      后台替换并重新打开新版本。整个过程不要求用户手动关闭、复制或覆盖文件。
 4. `Settings`（配置）与 `Logs`（日志）会从旧目录复制到新目录，持仓、自选、快捷键等不丢。
 5. 下载后校验失败会停止并清理暂存，不会替换程序；启动失败时脚本会自动回滚旧版本并重新打开它。
-6. 不想自动更新或遇到网络问题：点 `打开发布页`，从 Releases 手动下载 `StockLab-<版本>-win-x64.zip`，
+6. 不想自动更新或遇到网络问题：点 `打开发布页`，从 Releases 手动下载 `StockLab-<版本>-pc-win-x64.zip`，
    解压后保留原文件夹里的 `Settings` 与 `Logs` 即可。应用内下载和手动下载得到的是同一个包装包。
 
 哪些情况不会自动替换：开发构建（`bin\Debug` / `bin\Release`）、只读目录、磁盘根目录、非 Windows 平台，
@@ -124,6 +162,7 @@ git push origin v1.0.1
 - **点更新后程序退出但没有重启**：查看 `.stocklab-updates\v<版本>\apply-update.log`。常见原因是解压到无写权限目录、
   有进程占住文件，或新版本启动后立即退出；脚本会尝试回滚并重启旧版本，并在日志里留下原因。
 - **Windows 提示未知发布者**：本项目没有购买代码签名证书，这是免费发布方案的限制，不是更新器错误。
+- **Android 提示签名不一致 / `INSTALL_FAILED_UPDATE_INCOMPATIBLE`**：安装的旧 APK 不是用当前仓库 secret 对应的 keystore 签名（例如把本地 debug 包装到已有 release 手机上）。请换回同密钥签名的 APK；或先卸载旧包再安装（会清掉该应用本地配置）。
 - **检查更新正常但没有更新按钮**：确认 `latest.json` 的 `version` 大于程序当前版本；Release 必须标记为 Latest 且非 Pre-release / draft。
 - 仅用于本地验证 / 镜像：环境变量 `STOCKLAB_UPDATE_MANIFEST_URL` 可覆盖 `latest.json` 地址（资产地址仍取清单里的 `assets["win-x64"].url`；本次需求的正式流程不需要设置它）。
 
@@ -137,14 +176,22 @@ git push origin v1.0.1
   "publishedAt": "2026-12-28T10:00:00Z",
   "assets": {
     "win-x64": {
-      "file": "StockLab-1.0.1-win-x64.zip",
+      "file": "StockLab-1.0.1-pc-win-x64.zip",
       "size": 123456789,
       "sha256": "<64位小写十六进制>",
-      "url": "https://github.com/Zjl-shanxi/StockLab/releases/download/v1.0.1/StockLab-1.0.1-win-x64.zip"
+      "url": "https://github.com/Zjl-shanxi/StockLab/releases/download/v1.0.1/StockLab-1.0.1-pc-win-x64.zip"
+    },
+    "android": {
+      "file": "StockLab-1.0.1-android.apk",
+      "size": 80879433,
+      "sha256": "<64位小写十六进制>",
+      "url": "https://github.com/Zjl-shanxi/StockLab/releases/download/v1.0.1/StockLab-1.0.1-android.apk",
+      "minSdk": 34
     }
   }
 }
 ```
 
-应用要求 `version` 与 `tag` 一致、tag 形如 `v1.2.3`、asset 的 `file` 是不含路径的 `.zip`、
-有合法 URL / 大小 / SHA-256。当前只有 `win-x64` 一个平台资产，其它平台 / 架构在运行时显示「没有提供当前平台安装包」。
+PC 应用要求 `version` 与 `tag` 一致、tag 形如 `v1.2.3`、`assets["win-x64"].file` 是不含路径的 `.zip`、
+有合法 URL / 大小 / SHA-256。Android 的 `assets["android"]` 目前供发布页与后续安卓端使用，PC 更新器会忽略；
+当前 PC 仅构建 `win-x64`，其它 PC 架构在运行时显示「没有提供当前平台安装包」。
