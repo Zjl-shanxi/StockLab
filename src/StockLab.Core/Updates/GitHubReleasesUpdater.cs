@@ -65,6 +65,9 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
 
     private readonly string _assetSuffix;
 
+    /// <summary>Android 回退代理前缀（如 https://ghproxy.net/）；Windows 正式更新始终留空。</summary>
+    private readonly string _assetUrlPrefix;
+
     private readonly Uri _manifestUri;
 
     private readonly string _releasesPageUrl;
@@ -82,6 +85,7 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
     /// <param name="manifestUri">测试 / 镜像覆盖的 latest.json 地址。</param>
     /// <param name="httpClient">可注入的 HttpClient（单测用）；拥有者负责释放。</param>
     /// <param name="assetKey">latest.json 的 assets 键；默认按当前系统/架构推断（Windows 为 win-x64）。Android 宿主传 android。</param>
+    /// <param name="assetUrlPrefix">可选：下载资产时加在官方资产 URL 前的代理前缀；仅 Android 宿主回退时使用。</param>
     public GitHubReleasesUpdater(
         UpdateVersion currentVersion,
         string installRoot,
@@ -91,7 +95,8 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
         string repository = DefaultRepository,
         Uri? manifestUri = null,
         HttpClient? httpClient = null,
-        string? assetKey = null)
+        string? assetKey = null,
+        string? assetUrlPrefix = null)
     {
         if (string.IsNullOrWhiteSpace(owner) || string.IsNullOrWhiteSpace(repository))
         {
@@ -111,6 +116,7 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
         _executableName = executableName;
         _assetKey = string.IsNullOrWhiteSpace(assetKey) ? CurrentAssetKey() : assetKey.Trim().ToLowerInvariant();
         _assetSuffix = _assetKey.StartsWith("android", StringComparison.OrdinalIgnoreCase) ? ".apk" : ".zip";
+        _assetUrlPrefix = string.IsNullOrWhiteSpace(assetUrlPrefix) ? string.Empty : assetUrlPrefix.Trim();
         _releasesPageUrl = $"https://github.com/{owner}/{repository}/releases";
         _manifestUri = manifestUri ?? new Uri($"https://github.com/{owner}/{repository}/releases/latest/download/latest.json");
         _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
@@ -276,6 +282,8 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
         {
             return PreparationFailed(assetError);
         }
+
+        downloadUrl = ResolveAssetDownloadUrl(downloadUrl);
 
         var workDir = Path.Combine(_updatesRoot, update.Manifest.Tag);
         var packagePath = Path.Combine(workDir, "package.zip");
@@ -479,6 +487,8 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
         {
             return PreparationFailed(assetError);
         }
+
+        downloadUrl = ResolveAssetDownloadUrl(downloadUrl);
 
         var fullPath = Path.GetFullPath(destinationPath);
         try
@@ -725,9 +735,12 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
             return false;
         }
 
-        info = new UpdateInfo(manifest, asset, downloadUrl, version);
+        info = new UpdateInfo(manifest, asset, ResolveAssetDownloadUrl(downloadUrl), version);
         return true;
     }
+
+    private string ResolveAssetDownloadUrl(string officialUrl) =>
+        _assetUrlPrefix.Length == 0 ? officialUrl : _assetUrlPrefix + officialUrl;
 
     private static bool ValidateAsset(ReleaseAsset asset, string expectedSuffix, out string downloadUrl, out string error)
     {

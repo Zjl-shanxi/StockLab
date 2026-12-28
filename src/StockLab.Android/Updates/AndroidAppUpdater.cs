@@ -17,9 +17,24 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
 
     private const string ApkMimeType = "application/vnd.android.package-archive";
 
+    /// <summary>
+    /// 官方 GitHub 不可达时的 Android 下载回退（2026-12 实测可用）。它们是第三方免费代理，
+    /// 只用于 APK 下载与清单回退；系统安装器仍会校验 APK 必须由与已安装版本相同的 keystore 签名。
+    /// 官方源优先，只有它失败才尝试，PC 更新器不启用此回退。
+    /// </summary>
+    private static readonly string[] MirrorUrlPrefixes =
+    {
+        "https://ghproxy.net/",
+        "https://gh-proxy.com/",
+    };
+
     private readonly Context _context;
 
-    private readonly GitHubReleasesUpdater _releaseClient;
+    private readonly GitHubReleasesUpdater _primaryReleaseClient;
+
+    private readonly List<GitHubReleasesUpdater> _releaseClients;
+
+    private GitHubReleasesUpdater _activeReleaseClient;
 
     private readonly string _updateDirectory;
 
@@ -64,33 +79,71 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
 #endif
 
         // 复用 PC 的 GitHub Releases 清单 / 流式下载 / SHA-256 校验，只把资产键切成 android。
-        _releaseClient = new GitHubReleasesUpdater(
+        GitHubReleasesUpdater CreateClient(Uri? uri, string? urlPrefix = null) => new(
             currentVersion,
             _updateDirectory,
             Path.Combine(_updateDirectory, "work"),
             "StockLab-Android.apk",
             assetKey: "android",
-            manifestUri: manifestUri);
+            manifestUri: uri,
+            assetUrlPrefix: urlPrefix);
 
-        AppLog.Info($"Android 更新服务已启用：当前 v{_releaseClient.CurrentVersion}，清单 {manifestUri?.AbsoluteUri ?? "GitHub latest download"}，缓存 {_updateDirectory}");
+        _primaryReleaseClient = CreateClient(manifestUri);
+        _releaseClients = new List<GitHubReleasesUpdater> { _primaryReleaseClient };
+        _activeReleaseClient = _primaryReleaseClient;
+
+        // 调试 / 自定义清单只使用给定地址（避免本地验证误走代理）；正式流程才会加官方代理回退。
+        if (manifestUri is null)
+        {
+            var officialManifest = new Uri(
+                $"https://github.com/{GitHubReleasesUpdater.DefaultOwner}/{GitHubReleasesUpdater.DefaultRepository}/releases/latest/download/latest.json");
+            foreach (var prefix in MirrorUrlPrefixes)
+            {
+                _releaseClients.Add(CreateClient(new Uri(prefix + officialManifest.AbsoluteUri), prefix));
+            }
+        }
+
+        AppLog.Info($"Android 更新服务已启用：当前 v{_primaryReleaseClient.CurrentVersion}，更新源 {_releaseClients.Count} 个，缓存 {_updateDirectory}");
     }
 
-    public string CurrentVersion => _releaseClient.CurrentVersion;
+    public string CurrentVersion => _primaryReleaseClient.CurrentVersion;
 
     public bool CanInstallUpdate => true;
 
     public string InstallBlockedReason => string.Empty;
 
-    public string ReleasesPageUrl => _releaseClient.ReleasesPageUrl;
+    public string ReleasesPageUrl => _primaryReleaseClient.ReleasesPageUrl;
 
     public UpdatePlatformKind Platform => UpdatePlatformKind.AndroidApk;
 
     public string CardHint => "从 GitHub Releases 检查新版本。下载 APK 并校验 SHA-256 后打开系统安装器；按提示确认安装，配置与持仓保留。";
 
-    public string CardFootnote => "Android 需要您在系统安装器中确认安装（不能静默覆盖）。直连 GitHub 失败时，可开启系统代理 / VPN 后重试，或点「打开发布页」手动下载 android.apk。";
+    public string CardFootnote => "Android 需要您在系统安装器中确认安装（不能静默覆盖）。直连 GitHub 失败时会自动尝试公开下载镜像；也可开启系统代理 / VPN 后重试，或点「打开发布页」手动下载 android.apk。";
 
-    public Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken cancellationToken = default) =>
-        _releaseClient.CheckForUpdatesAsync(cancellationToken);
+    public async Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken cancellationToken = default)
+    {
+        UpdateCheckResult? lastFailure = null;
+        foreach (var client in _releaseClients)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return UpdateCheckResult.Failure("已取消检查更新。");
+            }
+
+            var result = await client.CheckForUpdatesAsync(cancellationToken);
+            if (result.Success)
+            {
+                _activeReleaseClient = client;
+                return result;
+            }
+
+            lastFailure = result;
+            AppLog.Info("Android 更新源检查失败，将尝试下一个可用源：" + result.Message);
+        }
+
+        _activeReleaseClient = _primaryReleaseClient;
+        return lastFailure ?? UpdateCheckResult.Failure("没有可用的更新源，请检查网络后重试。");
+    }
 
     public async Task<UpdatePreparationResult> DownloadAndPrepareUpdateAsync(
         UpdateInfo update,
@@ -121,7 +174,7 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
                 }
             }
 
-            return await _releaseClient.DownloadUpdateFileAsync(update, destination, progress, cancellationToken)
+            return await _activeReleaseClient.DownloadUpdateFileAsync(update, destination, progress, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -176,7 +229,7 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
         var url = update?.Manifest.ReleaseUrl;
         if (string.IsNullOrWhiteSpace(url))
         {
-            url = _releaseClient.ReleasesPageUrl;
+            url = _primaryReleaseClient.ReleasesPageUrl;
         }
 
         try

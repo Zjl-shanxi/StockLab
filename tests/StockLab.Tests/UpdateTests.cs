@@ -250,6 +250,44 @@ public class UpdateTests
     }
 
     [Fact]
+    public async Task AndroidAsset_WithProxyPrefix_ShouldUseMirroredManifestAndAssetUrl()
+    {
+        using var temp = new TempDirectory();
+        var apk = Encoding.UTF8.GetBytes("mirrored-android-apk");
+        var hash = Convert.ToHexString(SHA256.HashData(apk)).ToLowerInvariant();
+        const string prefix = "https://mirror.test/";
+        var mirrorManifest = prefix + ManifestUrl;
+        var mirrorAsset = prefix + AssetUrl.Replace("/download/v1.0.1/StockLab-1.0.1-win-x64.zip", "/download/v1.0.1/StockLab-1.0.1-android.apk");
+        var officialAssetUrl = mirrorAsset.Substring(prefix.Length);
+        var handler = new FakeHandler();
+        handler.AddJson(mirrorManifest, ManifestJson("1.0.1", officialAssetUrl, apk.Length, hash, "android"));
+        handler.AddBytes(mirrorAsset, apk);
+        var install = Path.Combine(temp.FullPath, "android-cache");
+        Directory.CreateDirectory(install);
+        using var updater = new GitHubReleasesUpdater(
+            new UpdateVersion(1, 0, 0),
+            install,
+            Path.Combine(install, "work"),
+            "StockLab-Android.apk",
+            manifestUri: new Uri(mirrorManifest),
+            httpClient: new HttpClient(handler),
+            assetKey: "android",
+            assetUrlPrefix: prefix);
+
+        var check = await updater.CheckForUpdatesAsync();
+        Assert.True(check.Success, check.Message);
+        Assert.Equal(mirrorAsset, check.Update!.DownloadUrl);
+
+        var destination = Path.Combine(install, "updates", check.Update.Asset.File);
+        var prepared = await updater.DownloadUpdateFileAsync(check.Update, destination);
+
+        Assert.True(prepared.Success, prepared.Message);
+        Assert.Contains(mirrorManifest, handler.Requests);
+        Assert.Contains(mirrorAsset, handler.Requests);
+        Assert.False(handler.Requests.Contains(officialAssetUrl));
+    }
+
+    [Fact]
     public void CanInstall_WhenRunningFromBinDebug_ShouldBeFalseWithReason()
     {
         using var temp = new TempDirectory();

@@ -131,7 +131,7 @@ dotnet build StockLab.sln
 # 2) 运行桌面端
 dotnet run --project src/StockLab.Desktop
 
-# 3) 跑单元测试（161 个用例，覆盖信号时点、撮合、费用、指标、持仓收益、实时行情解析、配置持久化、GitHub 更新器）
+# 3) 跑单元测试（162 个用例，覆盖信号时点、撮合、费用、指标、持仓收益、实时行情解析、配置持久化、GitHub 更新器）
 dotnet run --project tools/StockLab.SelfTest
 
 # 4) 联网实测各数据平台是否可用
@@ -489,10 +489,10 @@ pwsh scripts/build-android.ps1
 
 ```powershell
 # 以后每次发版：提交并推送 master 后，打新版本 tag 即可
-git tag v1.0.2
-git push origin v1.0.2
+git tag v1.0.3
+git push origin v1.0.3
 
-# 也可以在 GitHub 页面 Actions → Release PC and Android → Run workflow，输入 1.0.2
+# 也可以在 GitHub 页面 Actions → Release PC and Android → Run workflow，输入 1.0.3
 ```
 
 版本号由 tag 注入（不用手改 csproj），资产用文件名明确区分两个平台：
@@ -504,7 +504,7 @@ git push origin v1.0.2
 
 另外还有两份同名 `.sha256` 校验文件与机器可读更新清单 `latest.json`（`win-x64` 给 PC 更新器，`android` 给 Android 更新器；两边都先校验 SHA-256 再安装）。
 PC 自动替换只支持可写的 Windows 绿色版目录（不要放到 `bin\Debug` 或只读的 Program Files），其他情况可打开发布页手动下载。
-Android 直连 GitHub 失败时，可在手机系统里开启代理 / VPN 后重试，或点「打开发布页」用浏览器下载最新 `android.apk`；应用不内置第三方免费代理，避免更新被不可信代理篡改。
+Android 直连 GitHub 失败时会**自动回退**到两个公开免费下载代理 `ghproxy.net` / `gh-proxy.com`（仅 Android，官方源优先；Windows 更新器不使用第三方代理）。下载的 APK 仍必须通过 `latest.json` 的 SHA-256 校验，并由 Android 系统安装器校验与已安装版本相同的 keystore 签名；若代理也不可达，可在手机系统里开启代理 / VPN 后重试，或点「打开发布页」手动下载最新 `android.apk`。
 
 详细步骤、资产格式与排障（404 / 超时 / 更新回滚日志）见 [docs/github-releases.md](docs/github-releases.md)。
 
@@ -513,7 +513,7 @@ Android 直连 GitHub 失败时，可在手机系统里开启代理 / VPN 后重
 - 桌面端把日志写入 `程序目录/Logs/`，只读目录会静默降级，不影响使用。
 - Web 端受浏览器同源策略限制，腾讯 / 同花顺 / 东方财富接口均无 CORS 响应头，
   直连会被拦截；如需在浏览器里用真实行情，请自建代理（见数据源文档）或使用离线演示数据。
-- Android 端首次启动需要联网权限（已在 Manifest 声明），窄屏自动进入抽屉布局；应用内更新复用 GitHub Releases（系统代理 / VPN 可帮助访问）。
+- Android 端首次启动需要联网权限（已在 Manifest 声明），窄屏自动进入抽屉布局；应用内更新复用 GitHub Releases，直连失败会自动尝试公开下载代理（系统代理 / VPN 也可帮助访问）。
 
 ---
 

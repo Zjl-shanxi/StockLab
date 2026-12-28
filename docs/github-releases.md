@@ -33,7 +33,7 @@ PC 已安装的 StockLab：设置 →「版本更新」→「检查更新」
           ▼
 新版本启动 8 秒仍存活 → 删除旧版本备份；启动失败 → 自动回滚并重新打开旧版本
 
-Android 已安装的 StockLab（v1.0.2+ 内置更新器）：启动后自动检查一次，也可在设置 →「版本更新」手动检查
+Android 已安装的 StockLab（v1.0.2+ 内置更新器，v1.0.3+ 自动代理回退）：启动后自动检查一次，也可在设置 →「版本更新」手动检查
   同样读取 latest.json 的 assets["android"]
   ├─ 没有最新版本 → 提示已是最新
   └─ 有最新版本 →「下载并更新到 vX」
@@ -83,25 +83,27 @@ Android 安装包文件名以 `android.apk` 结尾，PC 绿色包以 `pc-win-x64
    Secrets 内容不会进入 artifact，也不要提交这两个文件。当前仓库已经配置好这 4 个 secrets；换 keystore 时需同步更新，
    否则已安装用户无法覆盖升级（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`）。
 4. **发布带 Android 应用内更新器的版本**。版本历史：`v1.0.0` 只有 PC；`v1.0.1` 首次同时有 PC / Android 安装包，
-   但 Android 端还没有应用内更新器；**`v1.0.2` 起 Android 也内置检查 / 下载 / 校验更新**。发布下一个版本：
+   但 Android 端还没有应用内更新器；`v1.0.2` 起 Android 也内置检查 / 下载 / 校验更新；
+   **`v1.0.3` 起 Android 直连 GitHub 失败会自动回退公开下载代理**。发布下一个版本：
 
    ```powershell
    git status
    git add <确认要发布的文件，例如 .github/workflows/release.yml、src/StockLab.Core/Updates、相关 UI / 测试 / 文档改动>
    git commit -m "feat: GitHub Releases auto update for PC and Android"
    git push origin master
-   git tag v1.0.2
-   git push origin v1.0.2
+   git tag v1.0.3
+   git push origin v1.0.3
    ```
 
    > 本机工作区里可能还有其它未提交改动；上面的 `git add` 只是示意，请只提交你确认的内容，
    > 不要为了发版把无关改动一并提交。旧版程序可能没有更新器：PC 的 v1.0.0 及更早、Android 的 v1.0.1 及更早
    > 需要先从 Releases 手动安装一次带更新器的包（PC 绿色 zip / Android v1.0.2+ APK），之后才能使用应用内更新。
+   > Android v1.0.2 还没有代理回退：若该网络直连 GitHub 失败，也要手动安装 v1.0.3+ APK 一次。
 
 Actions → `Release PC and Android` 运行结束后，Releases 页面应看到已发布的 Release、发布说明和五个资产：
 
-- PC：`StockLab-1.0.2-pc-win-x64.zip`、同名 `.sha256`
-- Android：`StockLab-1.0.2-android.apk`、同名 `.sha256`
+- PC：`StockLab-1.0.3-pc-win-x64.zip`、同名 `.sha256`
+- Android：`StockLab-1.0.3-android.apk`、同名 `.sha256`
 - 共用：`latest.json`
 
 把 PC zip 解压到用户可写的独立文件夹，运行其中的 `JaSeq 持仓统筹.exe`；Android APK 直接传到 Android 14+ 手机安装。
@@ -111,16 +113,16 @@ Actions → `Release PC and Android` 运行结束后，Releases 页面应看到�
 只有 tag 的第一个版本号段会触发发布，版本号必须是无前导零的 `MAJOR.MINOR.PATCH`：
 
 ```powershell
-# 下一个版本：v1.0.3（改代码、提交、推送 master 后）
-git tag v1.0.3
-git push origin v1.0.3
+# 下一个版本：v1.0.4（改代码、提交、推送 master 后）
+git tag v1.0.4
+git push origin v1.0.4
 ```
 
-也可以在 GitHub 页面手动发布：Actions → `Release PC and Android` → Run workflow → 输入 `1.0.3`
-（不带 v）。workflow 会以当前所选分支的提交为发布目标，自动创建 tag `v1.0.3`。
+也可以在 GitHub 页面手动发布：Actions → `Release PC and Android` → Run workflow → 输入 `1.0.4`
+（不带 v）。workflow 会以当前所选分支的提交为发布目标，自动创建 tag `v1.0.4`。
 **不需要手工改 `Directory.Build.props` 的版本号**：CI 会把 `-p:Version=<tag 去掉 v>` 传给整个构建，
 把 exe / DLL 的版本号写进产物，PC 应用内显示与更新比较都以它为准。Android 的 `versionName` 同样取版本号，
-`versionCode` 自动算成 `major*1000000 + minor*1000 + patch`（例如 v1.0.2 → `1000002`，只接受 minor / patch ≤ 999、major ≤ 2100）；
+`versionCode` 自动算成 `major*1000000 + minor*1000 + patch`（例如 v1.0.3 → `1000003`，只接受 minor / patch ≤ 999、major ≤ 2100）；
 版本递增后 Android 可直接覆盖安装升级。
 
 发版规则：
@@ -162,14 +164,14 @@ Android 用户也可以用发布页手动下载最新 `android.apk` 覆盖安装
 哪些情况不会自动替换：开发构建（`bin\Debug` / `bin\Release`）、只读目录、磁盘根目录、非 Windows 平台，
 或当前程序文件不完整。此时卡片会说明原因，主按钮变成 `打开发布页下载`，走手动下载即可。
 
-### Android 应用内更新（v1.0.2+ 内置）
+### Android 应用内更新（v1.0.2+ 内置，v1.0.3+ 自动代理回退）
 
 1. **先安装一次带更新器的 APK。** 目前只有 `v1.0.2` 及之后的 Android 包内置应用内更新；`v1.0.1` 及更早的 APK 需要一个手动安装的过渡版本（从 Releases 下载 `StockLab-<版本>-android.apk`）。
 2. 打开应用后会自动检查一次 GitHub Releases 的 `latest.json`（只检查，不下载）；也可以在 **设置 → 版本更新** 中点「检查更新」。发现新版本时卡片显示 **「下载并更新到 vX」**。
 3. 点击后，应用读取 `assets["android"]`，把 APK 流式下载到 `cache/updates/`，显示下载进度，并校验文件大小与 SHA-256。校验不通过会删除文件，不会交给安装器。
 4. 首次更新若还没有「安装未知应用」权限，应用会打开系统的本应用授权页（`MANAGE_UNKNOWN_APP_SOURCES`）。打开「允许来自此来源的应用」，返回后按钮变为 **「安装下载好的 vX」**，再点一次。
 5. 系统包安装器随后打开：**必须由您在系统界面点安装 / 更新**。完成后按系统页面提示点「打开」，或稍后重新打开应用即为新版本，持仓和配置保留。普通 Android 应用没有静默覆盖自身或别的应用的权限，这不需要 root；更新器不会尝试绕过系统确认。
-6. 如果直连 GitHub 超时 / 连接重置：在手机系统开启代理或 VPN 后点「检查更新」重试，或点「打开发布页」在浏览器里手动下载 `android.apk`。下载器使用同一个 GitHub Release 地址与 `latest.json` 的 SHA-256，未内置任何第三方免费代理（不可信代理可能返回篡改后的文件，应用签名与 SHA-256 校验是最后防线）。
+6. 如果直连 GitHub 超时 / 连接重置：Android 更新器会**自动依次回退**到公开免费下载代理 `https://ghproxy.net/`、`https://gh-proxy.com/`（把官方 GitHub URL 加在代理前缀后；仅 Android，官方源优先，Windows 不使用第三方代理）。下载器仍校验 `latest.json` 的 SHA-256，APK 最后由 Android 系统安装器校验签名必须与已安装版本一致——第三方代理也无法让不同签名的 APK 覆盖安装。若代理也不可达，可在手机系统开启代理 / VPN 后点「检查更新」重试，或点「打开发布页」手动下载 `android.apk`。
 
 Android 上更新包由系统安装器校验 **包名 + 签名证书** 与已安装版本一致；如果提示签名冲突，请勿关闭系统校验，而是使用同一 keystore 签名的官方 APK。
 
@@ -185,7 +187,7 @@ Android 上更新包由系统安装器校验 **包名 + 签名证书** 与已安
 - **Windows 提示未知发布者**：本项目没有购买代码签名证书，这是免费发布方案的限制，不是更新器错误。
 - **Android 提示签名不一致 / `INSTALL_FAILED_UPDATE_INCOMPATIBLE`**：安装的旧 APK 不是用当前仓库 secret 对应的 keystore 签名（例如把本地 debug 包装到已有 release 手机上）。请换回同密钥签名的 APK；或先卸载旧包再安装（会清掉该应用本地配置）。
 - **Android 点了下载后没有出现安装器**：按提示到「安装未知应用」设置里给 StockLab 开启权限，返回设置页再点「安装下载好的 vX」；若系统安装器被后台清理打断，重新点按钮即可，已下载的 APK 仍保留在缓存中。
-- **Android 自动检查失败但应用可正常用**：只影响版本更新提示。确认能访问 `github.com`；直连失败可开启系统 VPN / 代理后，在设置页手动点「检查更新」。
+- **Android 自动检查失败但应用可正常用**：只影响版本更新提示。v1.0.3+ 直连失败会自动尝试 `ghproxy.net` / `gh-proxy.com`；若仍失败，可在系统开启 VPN / 代理后点「检查更新」，或手动安装新版 APK。v1.0.2 没有代理回退，网络屏蔽 GitHub 时需手动安装 v1.0.3+。
 - **Android 下载 / 校验失败**：会删除未通过校验的 APK 并显示原因；重试即可，必要时从发布页手动下载。
 - **检查更新正常但没有更新按钮**：确认 `latest.json` 的 `version` 大于程序当前版本；Release 必须标记为 Latest 且非 Pre-release / draft。
 - 仅用于本地验证 / 镜像：环境变量 `STOCKLAB_UPDATE_MANIFEST_URL` 可覆盖 `latest.json` 地址（资产地址仍取清单里的 `assets["win-x64"].url`；本次需求的正式流程不需要设置它）。
