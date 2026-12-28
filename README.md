@@ -10,9 +10,7 @@
 
 ### LuminaUI 统一界面（2026-12-16）
 
-界面层基于 [LuminaUI 0.7.0](https://github.com/j4587698/LuminaUI)（Avalonia 12.2）重做：`MainWindow` 使用 `LuminaWindow`，
-`MainView` 使用 `LuminaShell + LuminaNavigationView`。Windows 与 Android 共用同一个外壳与同一份导航，
-不再分别维护自绘顶栏 / 底部导航；持仓摘要与 KPI 使用 `LuminaCard`，设置页为宽屏双列 / 窄屏单列。
+界面层基于 [LuminaUI 0.7.0](https://github.com/j4587698/LuminaUI)（Avalonia 12.2）。Windows 与 Android 共用同一个外壳与同一份导航，设置页为宽屏双列 / 窄屏单列。
 
 - **≥ 1500px**：展开 232px 侧栏；**768–1500px**：收成 64px 图标栏；**< 768px**：抽屉导航（点选后自动收起）。
 - Windows 使用集成的 Lumina 标题栏；Android 的深浅色会同步状态栏 / 导航栏图标明暗。
