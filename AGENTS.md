@@ -2,12 +2,59 @@
 
 本地量化/持仓桌面 + Android + WASM 共用 UI 的 Avalonia 应用。改代码前先读这一页就够了。
 
+> 本文件是 StockLab 的**仓库级基础设计文档**，也是所有新 agent 会话的默认配置。
+> DSH 会在新会话 / 恢复会话时自动加载项目根目录的 `AGENTS.md`（同类入口还有 `CLAUDE.md` 等）；
+> 任何 agent 在修改、构建、测试、提交或发布前都必须遵守本文件。**发布门禁见第 0 节，优先级最高。**
+
+## 0. 最高优先级：发布门禁（默认禁止发布）
+
+**只有用户在当前对话中明确、单独地要求“发布更新到 GitHub”（同义明确说法：发版、发布新 Release、把新版本发到 GitHub）时，才允许执行 PC 与 Android 的 GitHub 发布流程。**
+
+以下都不构成发布授权，只能做用户当前要求的开发动作，绝不能顺手发布：
+
+- “改代码 / 修 bug / 加功能”“构建 / 跑测试 / 检查 / 截图”“更新 README / 文档 / 截图”“提交 / commit / push / sync 代码到 master”“看看更新有没有问题”“本地验证更新器”；
+- 之前对话里的发布授权、以前发过 v1.0.x、仓库里已有 release workflow、测试通过、想验证发布流程、或者觉得“顺便发一版”；
+- 用户只是泛泛地说“更新一下 / 同步一下”，没有明确说发布到 GitHub。含糊时先不发布并向用户确认。
+
+**没有当前用户明确发布授权时（默认状态），禁止：**
+
+- 创建 / 推送版本 tag：`git tag v...`、`git push origin v...`、GitHub API 创建 tag / ref；
+- 运行 `.github/workflows/release.yml`：Actions 的 Run workflow、`workflow_dispatch` API、`gh workflow run` 或任何自动触发尝试；
+- `gh release create / edit / delete / upload`、GitHub API 创建 / 修改 / 删除 Release 或资产；
+- 上传 / 替换 PC zip、Android APK、`.sha256`、`latest.json` 或修改 Release 说明；
+- 以“验证更新流程”“测试自动更新”为名操作真实 GitHub Release。更新器验证只能用本地隔离 HTTP feed、临时目录和 Debug 测试包，不能碰真实 Release。
+
+普通 `git push` 源码 / 文档用于保存开发成果可以，但它**不会触发发布，也不是发布许可**；不要创建或推送版本 tag 来试图发布。
+
+**只有获得当次明确授权后，才执行“发布更新清单”（默认同时发布 PC 与 Android；用户明确限定范围时按用户范围）：**
+
+1. 确认要发布的提交与新版本号；用户没指定版本时，用 GitHub 最新发布版本的下一个 `MAJOR.MINOR.PATCH`。不要为发版手改 `Directory.Build.props` 的版本号。
+2. 预检：`dotnet build StockLab.sln` 通过、SelfTest 全部通过（当前期望 162 个用例；合法新增测试后同步更新期望）、Android 能编译；不要把未验证的版本发出去。
+3. 触发方式只有手动 dispatch：在 GitHub Actions → **Release PC and Android** → **Run workflow**，填 `version`（x.y.z，不带 v）并把 `confirm_publish` 选为 **`PUBLISH`**；或者由维护者 / 当次获授权 agent 调用带同样两个输入的 `workflow_dispatch` API。**push tag 不会再触发发布**，不要创建 / 推送真实版本 tag 来“发布”。
+4. 等待并核验：workflow 成功创建非 draft / 非 prerelease 的 Latest Release；五个资产齐全（PC zip + sha256、Android APK + sha256、`latest.json`）；`latest.json.version` 与新版本一致，两个平台下载文件的 SHA-256 与清单 / `.sha256` 一致；APK `versionName` 等于版本、`versionCode = major*1000000 + minor*1000 + patch`，签名 keystore 与既有版本一致。
+5. 向用户报告 Release 链接、版本、两端资产和验证结果。**发完当前这一个版本就停止**，绝不顺手递增 tag 再发一版；另一个版本必须等用户新的明确发布指令。
+6. 发布后发现严重问题也不要自动删改已发布 tag / Release 或直接补发替代版本：先报告用户。已发布内容不可变；后续版本走新版本号和新授权。
+
+> `confirm_publish` 只是防止误触的机械闸门，**不是用户授权的替代品**。没有当前对话用户明确指令时，不能填写 `PUBLISH`；即使用户以前授权过其它版本，也不向新版本扩展。
+
+## 1. 基础设计（产品边界与更新链路）
+
+- **产品**：JaSeq 持仓统筹 / StockLab，本地优先的 A 股持仓统计与偏离率回测工具；当前正式发布的客户端是 **Windows x64 绿色版（PC）** 与 **Android 14+（API 34）**，Web(WASM) 共享 UI 内核但无应用内更新。
+- **技术栈**：.NET 10（本机 `D:\dotnet10\dotnet.exe`，`global.json` 固定 10.0.405）+ Avalonia 12.2 + LuminaUI 0.7.0；`StockLab.Core` 共享业务，`StockLab.UI` 共享界面，宿主为 `StockLab.Desktop` / `StockLab.Android` / `StockLab.Browser`。
+- **版本与发布**：唯一发布流水线是 `.github/workflows/release.yml`（名为 `Release PC and Android`），运行在 GitHub 免费的 `windows-latest`。它**只能手动 `workflow_dispatch`**，且 `confirm_publish` 必须是 `PUBLISH`；`push` 和 `push tag` 都不触发。每次发布同时构建 PC 自包含 zip 与已签名 Android APK，上传各 `.sha256`、`latest.json`、发布说明，最后标记 Latest Release。版本号由 workflow 的 `version` 输入注入；发布产生的 Git tag 由 `gh release create` 自动创建。
+- **更新后端**：不自建服务器、不调用 GitHub API 检查更新。两端都从 `https://github.com/Zjl-shanxi/StockLab/releases/latest/download/latest.json` 读取版本清单；资产按 `assets["win-x64"]`（PC zip）/ `assets["android"]`（APK）选择，并先校验清单里的大小与 SHA-256。仓库必须是 Public，改为 Private 时匿名下载会 404；换仓库 / 账号时同步修改 `GitHubReleasesUpdater` 的默认 owner / repository。
+- **PC 更新**：`src/StockLab.Core/Updates/GitHubReleasesUpdater.cs` 下载验证 zip，解压到程序同级缓存，`apply-update.ps1` 等主程序退出后替换可写绿色版目录（保留 `Settings` / `Logs`）、新版本启动 8 秒内失败则回滚。开发构建（`bin\Debug` / `Release`）、只读目录和磁盘根目录拒绝自动替换。
+- **Android 更新**：`src/StockLab.Android/Updates/AndroidAppUpdater.cs` 复用同一清单 / 下载 / SHA-256 校验（`assetKey=android`），启动时自动检查一次、设置页可手动检查；下载到 app cache，`FileProvider` 交给系统包安装器，用户必须在系统界面确认安装，App 不能静默覆盖自身（无需 root）。首次更新可能被要求授予「安装未知应用」权限。Android 版本号取 Android package 的 `versionName`，不只看托管程序集版本。
+- **网络与代理不变量**：官方 GitHub 源始终优先。只有 Android 在官方检查 / 下载失败时自动回退到公开下载代理 `https://ghproxy.net/`、`https://gh-proxy.com/`（第三方、可用性不保证；只用于 APK / 清单）；PC 更新器不使用任何第三方代理。代理下载仍须 SHA-256 校验，APK 最终由 Android 系统安装器校验与已安装版本相同的签名，因此第三方代理不能安装别的签名 APK。
+- **安全不变量**：keystore、`keystore-secrets.txt`、签名密码只存在本地 `keystore/`（已被 `.gitignore` 忽略）与加密的 GitHub Actions secrets；绝不提交、打印、打包进 zip / APK / artifact。Actions secrets 名为 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`、`ANDROID_STORE_PASSWORD`。`Settings/`、个人持仓、`Logs/` 不入库也不进 Release 包。
+- **文档权威顺序**：用户当前明确指令 > 本 `AGENTS.md` > [docs/github-releases.md](docs/github-releases.md)（发布 / 更新细化流程与排障）> [README.md](README.md)（用户安装说明）> 历史记录。`docs/images/lumina-*` 是当前 LuminaUI 说明截图；更新界面或文档结论时同步刷新。
+
 ## 环境与命令（别用错 SDK）
 
 - **必须用 `D:\dotnet10\dotnet.exe`**。`global.json` 固定 `10.0.405`，Program Files 的 `dotnet` 没有 net10 SDK。
   已安装：SDK 10.0.405 在 `D:\dotnet10`；android/wasm-tools workload 也在那里；Android SDK 在 `D:\Android\Sdk`。
 - 构建：`D:\dotnet10\dotnet.exe build D:\VS\Avalonia\StockLab\StockLab.sln -v q --nologo`
-- 测试：`D:\dotnet10\dotnet.exe run --project D:\VS\Avalonia\StockLab\tools\StockLab.SelfTest\StockLab.SelfTest.csproj -c Debug` → 期望 `合计 149 个用例，通过 149，失败 0`
+- 测试：`D:\dotnet10\dotnet.exe run --project D:\VS\Avalonia\StockLab\tools\StockLab.SelfTest\StockLab.SelfTest.csproj -c Debug` → 期望 `合计 162 个用例，通过 162，失败 0`
 - 截图（无头渲染）：`D:\dotnet10\dotnet.exe run --project tools\StockLab.Snapshot\StockLab.Snapshot.csproj -c Debug -- <png> <宽> <高> online live page=portfolio|backtest|ladder|settings settings=<临时配置目录>`
   - **Snapshot 在 `window.Show()` 后必须 `window.SetContent(new MainView { DataContext = viewModel })`**，否则只截到启动占位。
   - `page=ladder` 在 SetContent 之后切换（见 Program.cs）。
@@ -25,7 +72,7 @@
 - `StockLab.UI/ViewModels`：`MainViewModel`（页面/回测/设置）、`PortfolioViewModel`（持仓、行情、涨停池、天梯、提醒、净值…）、`PortfolioTable.cs` 里 `LadderRow`/`LadderStockRow`。
 - `StockLab.UI/Views`：`MainWindow`（`LuminaWindow`，只含 `SplashView` 占位）、`MainView`（`LuminaShell` + `LuminaNavigationView` 根壳，页面仍由 `EnsurePages` 按需创建）、`PortfolioView`（桌面 / 手机共用持仓页）、`LadderView`（桌面天梯）、`MobileLadderView`、`SettingsView`、`AppRoot`；提醒策略编辑器在 `Views/Shared/AlertStrategyView`。
 - `StockLab.UI/Common`：`ThemeManager`（主题画刷）、`UiFont`（图表字体，按平台）、`StartupTrace`（冷启动打点，日志 `[启动] xxx(line)`）、`FrameMeter`、`ScrollFling`、`VisualExporter`（4K 导出）。
-- `src/StockLab.Desktop`（WinExe 入口，Serilog 日志在 `artifacts\desktop-win-x64\Logs`）、`src/StockLab.Android`（MainActivity、原生启动画面资源）、`tools/StockLab.Snapshot`、`tools/StockLab.SelfTest`。
+- `src/StockLab.Desktop`（WinExe 入口，Serilog 日志在 `artifacts\desktop-win-x64\Logs`）、`src/StockLab.Android`（MainActivity、原生启动画面资源、`Updates/AndroidAppUpdater.cs`）、`src/StockLab.Core/Updates`（更新器、模型、内嵌替换脚本）、`tools/StockLab.Snapshot`、`tools/StockLab.SelfTest`。发布 / 更新细节在 `.github/workflows/release.yml` 与 `docs/github-releases.md`。
 
 ## 关键约定 / 踩过的坑
 

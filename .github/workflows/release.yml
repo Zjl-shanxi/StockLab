@@ -1,21 +1,28 @@
 name: Release PC and Android
 
 # 免费发布：公开仓库 + GitHub-hosted windows runner + GitHub Releases。
-# - 推送 v1.2.3 形式的 tag 自动构建：Windows 自包含绿色 zip + Android 14+ 已签名 APK。
-# - 也可以手动运行（Actions -> Release PC and Android -> Run workflow），输入 1.2.3。
+# 发布门禁：此 workflow 只能手动 workflow_dispatch 运行，并要求 confirm_publish=PUBLISH。
+# 普通 push（包括 push 版本 tag）不会触发；只有用户在当前对话中明确要求发布更新到 GitHub 后，
+# 维护者或 agent 才能执行 Actions -> Release PC and Android -> Run workflow。规则见根目录 AGENTS.md。
+# 每次同时构建：Windows 自包含绿色 zip + Android 14+ 已签名 APK。
 # - 资产：StockLab-<version>-pc-win-x64.zip、StockLab-<version>-android.apk、各自 .sha256、latest.json、发布说明。
 # - Android 签名使用仓库 Actions secrets：ANDROID_KEYSTORE_BASE64 / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD / ANDROID_STORE_PASSWORD。
 
 on:
-  push:
-    tags:
-      - 'v*.*.*'
   workflow_dispatch:
     inputs:
       version:
-        description: '发布版本号（不带 v，例如 1.0.1）'
+        description: '发布版本号（不带 v，例如 1.0.4）'
         required: true
         type: string
+      confirm_publish:
+        description: '只有用户明确要求发布时才选 PUBLISH；普通构建/测试请不要运行此 workflow。'
+        required: true
+        type: choice
+        options:
+          - DO_NOT_PUBLISH
+          - PUBLISH
+        default: DO_NOT_PUBLISH
 
 permissions:
   contents: write
@@ -35,19 +42,15 @@ jobs:
         id: version
         shell: pwsh
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
+          CONFIRM_PUBLISH: ${{ inputs.confirm_publish }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:EVENT_NAME -eq 'workflow_dispatch') {
-            $version = ([string]$env:INPUT_VERSION).Trim().TrimStart('v', 'V')
-            $tag = 'v' + $version
+          if ($env:CONFIRM_PUBLISH -cne 'PUBLISH') {
+            throw '拒绝发布：只有用户在当前对话中明确要求“发布更新到 GitHub”后，才能由维护者或 agent 手动运行本 workflow，并把 confirm_publish 选为 PUBLISH。普通代码修改/构建/测试/推送源码不构成发布授权。'
           }
-          else {
-            $tag = $env:REF_NAME
-            $version = $tag.Substring(1)
-          }
+          $version = ([string]$env:INPUT_VERSION).Trim().TrimStart('v', 'V')
+          $tag = 'v' + $version
 
           $m = [regex]::Match($version, '^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$')
           if (-not $m.Success) {
@@ -292,7 +295,8 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             if (([string]$existingDraft).Trim() -eq 'true') {
               Write-Host "Removing leftover draft release $tag"
-              & gh release delete $tag --yes --cleanup-tag=false
+              # 只有未发布的 draft 可以清理；连对应 tag 一起删，重跑会在当前提交重新创建。
+              & gh release delete $tag --yes --cleanup-tag=true
               if ($LASTEXITCODE -ne 0) { throw "Could not delete leftover draft release $tag" }
             }
             else {

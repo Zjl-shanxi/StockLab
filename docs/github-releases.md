@@ -11,7 +11,8 @@ GitHub Actions 的 `windows-latest` 托管 runner 负责构建、签名、打包
 ## 整体流程
 
 ```text
-维护者：推送版本 tag v1.0.1（或手动运行 Actions）
+用户在当前对话中明确要求发布更新到 GitHub
+维护者 / 获授权的 agent：Actions 手动 Run workflow（输入 version，confirm_publish=PUBLISH）
           │
           ▼
 GitHub Actions（.github/workflows/release.yml，名字 Release PC and Android）
@@ -54,6 +55,7 @@ Android 安装包文件名以 `android.apk` 结尾，PC 绿色包以 `pc-win-x64
    Make public。推送前先检查 `git status` 和待提交内容，不要把 `Settings/`、`keystore/`、签名密码、
    token 等本机数据提交进去；本仓库的 `.gitignore` 已忽略这些目录，发布流程也不会打包 `Settings/` 和 `Logs/`。
 2. **把以下新增内容提交并推送到 `master`**：
+   - `AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`（仓库级基础设计 / 会话默认配置与发布门禁）
    - `.github/workflows/release.yml`（本方案唯一的发布自动化配置）
    - `src/StockLab.Core/Updates/`（更新器、模型、内嵌替换脚本）
    - `src/StockLab.UI/Views/SettingsView*`、`SettingsViewModel` 的更新卡片
@@ -84,16 +86,25 @@ Android 安装包文件名以 `android.apk` 结尾，PC 绿色包以 `pc-win-x64
    否则已安装用户无法覆盖升级（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`）。
 4. **发布带 Android 应用内更新器的版本**。版本历史：`v1.0.0` 只有 PC；`v1.0.1` 首次同时有 PC / Android 安装包，
    但 Android 端还没有应用内更新器；`v1.0.2` 起 Android 也内置检查 / 下载 / 校验更新；
-   **`v1.0.3` 起 Android 直连 GitHub 失败会自动回退公开下载代理**。发布下一个版本：
+   **`v1.0.3` 起 Android 直连 GitHub 失败会自动回退公开下载代理**。发布下一个版本（示例 v1.0.4）：
 
    ```powershell
    git status
    git add <确认要发布的文件，例如 .github/workflows/release.yml、src/StockLab.Core/Updates、相关 UI / 测试 / 文档改动>
    git commit -m "feat: GitHub Releases auto update for PC and Android"
    git push origin master
-   git tag v1.0.3
-   git push origin v1.0.3
    ```
+
+   然后在**用户明确要求发布之后**运行手动 workflow：
+
+   ```text
+   GitHub Actions → Release PC and Android → Run workflow
+     version: 当前要发布的版本（不带 v）
+     confirm_publish: PUBLISH
+   ```
+
+   也可由维护者或获授权 agent 执行 `gh workflow run release.yml --ref master -f version=1.0.4 -f confirm_publish=PUBLISH`
+   或调用同一 GitHub Actions workflow_dispatch API。**推送 tag 不会触发发布；必须显式 dispatch + confirm_publish=PUBLISH**。
 
    > 本机工作区里可能还有其它未提交改动；上面的 `git add` 只是示意，请只提交你确认的内容，
    > 不要为了发版把无关改动一并提交。旧版程序可能没有更新器：PC 的 v1.0.0 及更早、Android 的 v1.0.1 及更早
@@ -102,35 +113,41 @@ Android 安装包文件名以 `android.apk` 结尾，PC 绿色包以 `pc-win-x64
 
 Actions → `Release PC and Android` 运行结束后，Releases 页面应看到已发布的 Release、发布说明和五个资产：
 
-- PC：`StockLab-1.0.3-pc-win-x64.zip`、同名 `.sha256`
-- Android：`StockLab-1.0.3-android.apk`、同名 `.sha256`
+- PC：`StockLab-1.0.4-pc-win-x64.zip`、同名 `.sha256`
+- Android：`StockLab-1.0.4-android.apk`、同名 `.sha256`
 - 共用：`latest.json`
 
 把 PC zip 解压到用户可写的独立文件夹，运行其中的 `JaSeq 持仓统筹.exe`；Android APK 直接传到 Android 14+ 手机安装。
 
-## 以后如何发新版本
+## 以后如何发新版本（必须当次用户明确授权）
 
-只有 tag 的第一个版本号段会触发发布，版本号必须是无前导零的 `MAJOR.MINOR.PATCH`：
+**默认禁止发布。** 在新的 agent 会话中，只有用户明确、单独地说“发布更新到 GitHub / 发版 / 发 Release（PC 和 Android）”时，
+才可以执行这一节；改代码、修 bug、构建、测试、写文档、更新截图、普通 commit / push master 都**不构成发布授权**。
+这条是根目录 `AGENTS.md`（DSH 等 agent 自动加载的默认配置）中的最高优先级规则。
 
-```powershell
-# 下一个版本：v1.0.4（改代码、提交、推送 master 后）
-git tag v1.0.4
-git push origin v1.0.4
-```
+1. 确保要发布的代码已提交并推送到 `master`；版本号是用户指定的版本或无前导零的下一个 `MAJOR.MINOR.PATCH`（不带 v）。
+2. Actions → `Release PC and Android` → **Run workflow**：
+   - `version` 填例如 `1.0.4`（不带 v）；
+   - `confirm_publish` 选 **`PUBLISH`**（默认 `DO_NOT_PUBLISH`，workflow 第一步即拒绝）；
+   - ref 选当前要发布的 `master` 提交。
 
-也可以在 GitHub 页面手动发布：Actions → `Release PC and Android` → Run workflow → 输入 `1.0.4`
-（不带 v）。workflow 会以当前所选分支的提交为发布目标，自动创建 tag `v1.0.4`。
-**不需要手工改 `Directory.Build.props` 的版本号**：CI 会把 `-p:Version=<tag 去掉 v>` 传给整个构建，
-把 exe / DLL 的版本号写进产物，PC 应用内显示与更新比较都以它为准。Android 的 `versionName` 同样取版本号，
-`versionCode` 自动算成 `major*1000000 + minor*1000 + patch`（例如 v1.0.3 → `1000003`，只接受 minor / patch ≤ 999、major ≤ 2100）；
-版本递增后 Android 可直接覆盖安装升级。
+   维护者或获授权 agent 也可以在同一用户授权下调用 API / `gh workflow run release.yml --ref master -f version=1.0.4 -f confirm_publish=PUBLISH`。
+   **只 push tag 不再触发本 workflow**；旧设计里的 tag 推送触发已移除。`confirm_publish` 只是防误触的机械闸门，不是用户授权本身——
+   没有当前对话里的用户明确指令，不得填写 `PUBLISH`。
+3. workflow 以当前 dispatch 提交为发布目标，构建通过后自动创建 `v1.0.4` tag、draft Release 和五个资产，再公开为 Latest。
+4. 发布后核验 `latest.json`、PC zip / Android APK 的 SHA-256、Android `versionName/versionCode` 与签名，并汇报 Release 链接。
+
+**不需要手工改 `Directory.Build.props` 的版本号**：CI 通过 `-p:Version=<version 输入>` 传给整个构建，把 exe / DLL 的版本号写进产物；
+Android 的 `versionName` 同样取版本号，`versionCode` 自动算成 `major*1000000 + minor*1000 + patch`
+（例如 v1.0.3 → `1000003`，只接受 minor / patch ≤ 999、major ≤ 2100）。版本递增后 Android 可直接覆盖安装升级。
 
 发版规则：
 
-- 一个 tag 只发布一次；已发布的 tag / Release 不要删除或复用，改代码后递增版本号再发新 tag（workflow 会拒绝覆盖已发布 Release）。
-- 先确认 `git push origin master` 成功，再推 tag；tag 要打在新代码的提交上。
-- Actions 失败时，在运行记录里展开失败步骤。若失败发生在创建 Release 之前，重新推同一个 tag 前先删远端 tag、
-  修复后重发；若 Release 仍是 draft，重新手动触发 workflow 会清理旧 draft 再创建（已正式发布的 Release 不会被覆盖）。
+- **一次用户明确授权只发布当前这一个版本**，且同时发布 PC + Android 两端；发布完成即停止，不要顺手创建下一个 tag / Release；
+  另一个版本需要用户新的明确发布指令。
+- 一个 tag 只发布一次；已发布的 tag / Release 不要删除或复用；改代码后递增版本号，再获得用户的新授权（workflow 会拒绝覆盖已发布 Release）。
+- Actions 失败时，在运行记录里展开失败步骤。若失败发生在创建 Release 之前，修复后用同一版本重新手动 dispatch workflow（没有 push tag 这一步）；
+  若 Release 仍是 draft，重新手动触发 workflow 会清理旧 draft 与对应 tag 再创建（已正式发布的 Release 不会被覆盖）。
 - `.github/workflows/release.yml` 会先在 draft 上上传全部资产，再 `gh release edit --latest` 公开，
   避免用户刚好看到半套资产而下载失败。
 

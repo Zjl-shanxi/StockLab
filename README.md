@@ -4,6 +4,8 @@
 一边用「收盘价相对均线的偏离率」做策略回测。一套代码同时面向
 **桌面（Windows / macOS / Linux）× Web(WASM) × Android**。
 
+> **Agent 默认配置 / 基础设计：** 见 [AGENTS.md](AGENTS.md)（DSH 等 agent 进入仓库会自动加载）。默认禁止自动发布；只有用户在当前对话中明确要求发布更新到 GitHub 后，才可手动运行 Release workflow，普通 push 和版本 tag 都不再触发发布。
+
 界面采用 LuminaUI 风格的量化终端：侧栏四个页面——**持仓总览**（默认）、**回测分析**、**连板天梯**、**设置**。
 持仓表的每一列都是一个「字段标签」，可以按需勾选显示 / 隐藏；窄屏自动切换为上下布局，
 桌面、平板、手机共用同一套视图。
@@ -487,15 +489,13 @@ pwsh scripts/build-android.ps1
 `.github/workflows/release.yml` 在 GitHub 免费的 `windows-latest` runner 上同时构建 PC 自包含绿色包和已签名的 Android 安装包并发布。
 首次使用需把仓库设为 **Public**（私有仓库的 Release 资产匿名请求会 404），并确保已启用 Actions。
 
-```powershell
-# 以后每次发版：提交并推送 master 后，打新版本 tag 即可
-git tag v1.0.3
-git push origin v1.0.3
+> **发布门禁：** 只有用户在当前对话中明确要求“发布更新到 GitHub”时，才能运行发布 workflow。
+> 改代码、构建、测试、写文档、提交或推送 master 都不构成发布授权；不要顺手打 tag、创建 Release 或发新版本。
+> **push tag 不再触发发布**。收到明确发布指令后，在 GitHub Actions → **Release PC and Android** → **Run workflow**，
+> 填写 `version`（例如 `1.0.4`）并把 `confirm_publish` 选为 **`PUBLISH`**；不做发布时不要运行该 workflow。
+> 详细规则与 agent 默认配置见 [AGENTS.md](AGENTS.md)。
 
-# 也可以在 GitHub 页面 Actions → Release PC and Android → Run workflow，输入 1.0.3
-```
-
-版本号由 tag 注入（不用手改 csproj），资产用文件名明确区分两个平台：
+版本号由手动 workflow 的 version 输入注入（不用手改 csproj），资产用文件名明确区分两个平台：
 
 | 平台 | Release 下载资产 | 安装方式 |
 |------|------------------|----------|
