@@ -126,6 +126,10 @@ public class PortfolioViewModel : ViewModelBase
 
     private DateTime _equityLoadedAt = DateTime.MinValue;
 
+    private string _equityFingerprint = string.Empty;
+
+    private int _equityRequestId;
+
     private List<AlertRule> _alerts = new();
 
     private string _alertStatusText = "还没有提醒规则";
@@ -210,6 +214,8 @@ public class PortfolioViewModel : ViewModelBase
         RefreshCommand = new AsyncRelayCommand(_ => RefreshAsync(), _ => !IsBusy);
         SaveHoldingCommand = new AsyncRelayCommand(_ => SaveHoldingAsync(), _ => !IsBusy);
         RemoveHoldingCommand = new RelayCommand(_ => RemoveHolding(), _ => _holdings.Count > 0);
+        ConfirmRemoveHoldingCommand = new RelayCommand(_ => ConfirmRemoveHolding());
+        CancelRemoveHoldingCommand = new RelayCommand(_ => ClearPendingRemoveHolding());
         ShowAllColumnsCommand = new RelayCommand(_ => SetAllColumns(true));
         ResetColumnsCommand = new RelayCommand(_ => ResetColumns());
         OpenSettingsFolderCommand = new RelayCommand(_ => OpenSettingsFolder());
@@ -229,8 +235,8 @@ public class PortfolioViewModel : ViewModelBase
         AddWatchCommand = new AsyncRelayCommand(_ => AddWatchAsync());
         RemoveWatchCommand = new RelayCommand(RemoveWatch);
         OpenWatchCommand = new AsyncRelayCommand(p => OpenWatchAsync(p));
-        RefreshSectorsCommand = new AsyncRelayCommand(_ => RefreshSectorsAsync());
-        RefreshLadderCommand = new AsyncRelayCommand(_ => RefreshLimitUpAsync());
+        RefreshSectorsCommand = new AsyncRelayCommand(_ => RefreshSectorsAsync(manual: true));
+        RefreshLadderCommand = new AsyncRelayCommand(_ => RefreshLimitUpAsync(manual: true));
         SetSectorSortCommand = new RelayCommand(p => SectorSortMode = p as string ?? "up");
         RefreshNewsCommand = new AsyncRelayCommand(_ => RefreshNewsAsync(), _ => !IsNewsBusy);
         OpenNewsCommand = new RelayCommand(OpenNews);
@@ -297,6 +303,12 @@ public class PortfolioViewModel : ViewModelBase
 
     /// <summary>删除编辑器中的标的持仓。</summary>
     public RelayCommand RemoveHoldingCommand { get; }
+
+    /// <summary>二次确认后真正删除持仓。</summary>
+    public RelayCommand ConfirmRemoveHoldingCommand { get; }
+
+    /// <summary>取消删除持仓。</summary>
+    public RelayCommand CancelRemoveHoldingCommand { get; }
 
     /// <summary>显示全部字段。</summary>
     public RelayCommand ShowAllColumnsCommand { get; }
@@ -871,6 +883,7 @@ public class PortfolioViewModel : ViewModelBase
 
     public void Initialize(PortfolioSettings settings)
     {
+        ClearPendingRemoveHolding();
         _holdings.Clear();
 
         foreach (var entry in settings.Holdings)
@@ -964,6 +977,8 @@ public class PortfolioViewModel : ViewModelBase
         EquityDrawdownText = "—";
         EquityWinRateText = "—";
         _equityLoadedAt = default;
+        _equityFingerprint = string.Empty;
+        _equityRequestId++;
         OnPropertyChanged(nameof(EquityReturnText), nameof(EquityBenchmarkText), nameof(EquityDrawdownText), nameof(EquityWinRateText));
         if (setStatus)
         {
@@ -1138,6 +1153,8 @@ public class PortfolioViewModel : ViewModelBase
 
         if (IsBusy)
         {
+            // 不能直接丢掉这次刷新（例如导入配置 / 改完持仓正好撞上后台刷新），结束后补跑一次。
+            _refreshPending = true;
             return;
         }
 
@@ -1148,7 +1165,9 @@ public class PortfolioViewModel : ViewModelBase
         }
 
         IsBusy = true;
-        StatusText = $"正在获取 {_holdings.Count} 只标的的行情…";
+        // 复制一份持仓快照：BuildDetailedAsync 在 await 期间用户可能继续增删，直接枚举 _holdings 会抛「集合已修改」。
+        var holdingsSnapshot = _holdings.ToList();
+        StatusText = $"正在获取 {holdingsSnapshot.Count} 只标的的行情…";
         StatusBrush = Palette.Warn;
         var stopwatch = Stopwatch.StartNew();
 
@@ -1156,7 +1175,7 @@ public class PortfolioViewModel : ViewModelBase
         {
             var source = _sourceProvider();
             var result = await _service
-                .BuildDetailedAsync(_holdings, BuildOptions(), source.Mode, source.ProviderId)
+                .BuildDetailedAsync(holdingsSnapshot, BuildOptions(), source.Mode, source.ProviderId)
                 .ConfigureAwait(true);
 
             stopwatch.Stop();
@@ -1180,8 +1199,15 @@ public class PortfolioViewModel : ViewModelBase
         finally
         {
             IsBusy = false;
+            if (_refreshPending)
+            {
+                _refreshPending = false;
+                _ = RefreshAsync();
+            }
         }
     }
+
+    private bool _refreshPending;
 
     private void ApplySnapshot(PortfolioSnapshot snapshot, TimeSpan elapsed)
     {
@@ -1309,11 +1335,11 @@ public class PortfolioViewModel : ViewModelBase
         OnPropertyChanged(nameof(TotalProfitText), nameof(TotalDayText), nameof(TotalProfitBrush));
 
         BuildRows(snapshot);
-        if (Sectors.Count == 0)
+        if (Sectors.Count == 0 && DateTime.Now >= _sectorsRetryAfter)
         {
             _ = RefreshSectorsAsync();
         }
-        if (Ladders.Count == 0)
+        if (Ladders.Count == 0 && DateTime.Now >= _laddersRetryAfter)
         {
             _ = RefreshLimitUpAsync();
         }
@@ -1334,6 +1360,7 @@ public class PortfolioViewModel : ViewModelBase
     /// <summary>按代码删除一条持仓（供回测页删除自选股时联动）。</summary>
     public bool RemoveHoldingBySymbol(string symbol)
     {
+        ClearPendingRemoveHolding();
         var existing =
             _holdings.FirstOrDefault(h => string.Equals(h.Symbol, symbol, StringComparison.OrdinalIgnoreCase));
         if (existing is null)
@@ -2316,17 +2343,19 @@ public class PortfolioViewModel : ViewModelBase
 
     private async Task LoadNewsAsync(string symbol, string keyword)
     {
-        if (IsNewsBusy)
-        {
-            return;
-        }
-
+        // 切换标的时不能因为上一只的请求还在进行就直接丢弃新请求（否则旧标的的资讯会一直留着）。
+        var requestId = ++_newsRequestId;
         IsNewsBusy = true;
         NewsStatus = "正在加载 " + keyword + " 的相关文章…";
 
         try
         {
             var items = await _newsSource.SearchAsync(keyword, 12).ConfigureAwait(true);
+            if (requestId != _newsRequestId)
+            {
+                return;
+            }
+
             NewsList.Clear();
             foreach (var item in items)
             {
@@ -2339,12 +2368,20 @@ public class PortfolioViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
+            if (requestId != _newsRequestId)
+            {
+                return;
+            }
+
             NewsStatus = "加载失败：" + ex.Message;
             AppLog.Error("加载资讯失败", ex);
         }
         finally
         {
-            IsNewsBusy = false;
+            if (requestId == _newsRequestId)
+            {
+                IsNewsBusy = false;
+            }
         }
     }
 
@@ -2381,7 +2418,7 @@ public class PortfolioViewModel : ViewModelBase
 
     /// <summary>详情标的切换后补拉盘口与相关文章（失败不影响 K 线）。</summary>
     /// <summary>查当前标的所属板块（东财 f127），并匹配板块涨幅。</summary>
-    private async Task RefreshStockSectorAsync(SymbolInfo info)
+    private async Task RefreshStockSectorAsync(SymbolInfo info, int requestId)
     {
         try
         {
@@ -2392,31 +2429,51 @@ public class PortfolioViewModel : ViewModelBase
             client.DefaultRequestHeaders.TryAddWithoutValidation("Referer", "https://quote.eastmoney.com/");
 
             var body = await client.GetStringAsync(url).ConfigureAwait(true);
+            if (!IsCurrentDetailRequest(requestId))
+            {
+                return;
+            }
+
             var node = System.Text.Json.Nodes.JsonNode.Parse(body);
             var industry = node?["data"]?["f127"]?.GetValue<string>();
             var leader = node?["data"]?["f128"]?.GetValue<string>();
 
             if (string.IsNullOrWhiteSpace(industry))
             {
-                StockSectorText = string.Empty;
+                if (IsCurrentDetailRequest(requestId))
+                {
+                    StockSectorText = string.Empty;
+                }
+
                 return;
             }
 
             var matched = _sectorAll.FirstOrDefault(s => industry.Contains(s.Name) || s.Name.Contains(industry));
             var suffix = matched is not null ? $" · 板块 {matched.ChangeText}" : string.Empty;
             var leaderText = string.IsNullOrWhiteSpace(leader) ? string.Empty : $" · 领涨 {leader}";
-            StockSectorText = $"{info.Code} 所属：{industry}{suffix}{leaderText}";
+            if (IsCurrentDetailRequest(requestId))
+            {
+                StockSectorText = $"{info.Code} 所属：{industry}{suffix}{leaderText}";
+            }
         }
         catch (Exception)
         {
-            StockSectorText = string.Empty;
+            if (IsCurrentDetailRequest(requestId))
+            {
+                StockSectorText = string.Empty;
+            }
         }
     }
-    private async Task RefreshDetailExtrasAsync(SymbolInfo info)
+    private async Task RefreshDetailExtrasAsync(SymbolInfo info, int requestId)
     {
         try
         {
             var batch = await _realtime.FetchAsync(new[] { info }).ConfigureAwait(true);
+            if (!IsCurrentDetailRequest(requestId))
+            {
+                return;
+            }
+
             if (batch.Quotes.TryGetValue(info.TencentId, out var quote))
             {
                 _lastDetailQuote = quote;
@@ -2428,11 +2485,24 @@ public class PortfolioViewModel : ViewModelBase
         catch (Exception ex)
         {
             AppLog.Error("加载盘口失败", ex);
-            OrderBookStatus = "盘口加载失败";
+            if (IsCurrentDetailRequest(requestId))
+            {
+                OrderBookStatus = "盘口加载失败";
+            }
+        }
+
+        if (!IsCurrentDetailRequest(requestId))
+        {
+            return;
         }
 
         await RefreshNewsAsync().ConfigureAwait(true);
-        await RefreshStockSectorAsync(info).ConfigureAwait(true);
+        if (!IsCurrentDetailRequest(requestId))
+        {
+            return;
+        }
+
+        await RefreshStockSectorAsync(info, requestId).ConfigureAwait(true);
     }
     // ==================== 今日热门板块 ====================
 
@@ -2467,6 +2537,13 @@ public class PortfolioViewModel : ViewModelBase
     private string _sectorStatus = "正在加载板块行情…";
 
     private bool _isSectorBusy;
+
+    // 失败退避：板块/涨停池失败后 Render 每 600ms 再触发会持续打接口；失败后 60 秒内不自动重试。
+    private static readonly TimeSpan MarketAuxRetryBackoff = TimeSpan.FromSeconds(60);
+
+    private DateTime _sectorsRetryAfter = DateTime.MinValue;
+
+    private DateTime _laddersRetryAfter = DateTime.MinValue;
 
     /// <summary>自选股（不计入成本，单独跟踪）。</summary>
     public ObservableCollection<WatchRow> Watchlist { get; } = new();
@@ -2671,11 +2748,16 @@ public class PortfolioViewModel : ViewModelBase
     /// <summary>单独刷新涨停池（天梯用），空数据时重试一次。</summary>
     public AsyncRelayCommand RefreshLadderCommand { get; private set; } = null!;
 
-    public async Task RefreshLimitUpAsync()
+    public async Task RefreshLimitUpAsync(bool manual = false)
     {
         if (_isLimitUpBusy)
         {
             return;
+        }
+
+        if (manual)
+        {
+            _laddersRetryAfter = DateTime.MinValue;
         }
 
         _isLimitUpBusy = true;
@@ -2702,11 +2784,13 @@ public class PortfolioViewModel : ViewModelBase
                 _ladderError = string.IsNullOrWhiteSpace(EastmoneyLimitUpSource.LastError)
                     ? "暂无涨停数据"
                     : "涨停池获取失败（网络或接口不可用），稍后重试";
+                _laddersRetryAfter = DateTime.Now + MarketAuxRetryBackoff;
                 OnPropertyChanged(nameof(LadderStatus), nameof(LadderCaption));
                 return;
             }
 
             _limitUp = latest;
+            _laddersRetryAfter = DateTime.MinValue;
             _prevLimitUp = await FindPreviousLimitUpAsync(source, latest.Date, 14).ConfigureAwait(true);
             _ladderError = string.Empty;
             RebuildLadders();
@@ -2717,6 +2801,14 @@ public class PortfolioViewModel : ViewModelBase
             OnPropertyChanged(nameof(MarketLimitUpText));
             OnPropertyChanged(nameof(PrevLadderCaption));
             OnPropertyChanged(nameof(LadderCompareText));
+        }
+        catch (Exception ex)
+        {
+            // 由 Render 触发的后台刷新不能把异常抛成未观察任务异常。
+            _ladderError = "涨停池获取失败（网络或接口不可用），稍后重试";
+            _laddersRetryAfter = DateTime.Now + MarketAuxRetryBackoff;
+            AppLog.Error("加载涨停池失败", ex);
+            OnPropertyChanged(nameof(LadderStatus), nameof(LadderCaption));
         }
         finally
         {
@@ -2914,11 +3006,16 @@ public class PortfolioViewModel : ViewModelBase
             });
         }
     }
-    private async Task RefreshSectorsAsync()
+    private async Task RefreshSectorsAsync(bool manual = false)
     {
         if (_isSectorBusy)
         {
             return;
+        }
+
+        if (manual)
+        {
+            _sectorsRetryAfter = DateTime.MinValue;
         }
 
         _isSectorBusy = true;
@@ -2944,6 +3041,7 @@ public class PortfolioViewModel : ViewModelBase
                     SectorStatus = "板块获取失败：" + (EastmoneySectorSource.LastError ?? "接口未返回数据");
                 }
 
+                _sectorsRetryAfter = DateTime.Now + MarketAuxRetryBackoff;
                 return;
             }
 
@@ -2953,12 +3051,14 @@ public class PortfolioViewModel : ViewModelBase
                 .ToList());
 
             SaveSectorCache(list);
+            _sectorsRetryAfter = DateTime.MinValue;
             var up = list.Count(s => s.IsUp);
             SectorStatus = $"{DateTime.Now:HH:mm:ss} · 涨 {up} / 跌 {list.Count - up} · 行业板块";
         }
         catch (Exception ex)
         {
             SectorStatus = "板块加载失败：" + ex.Message;
+            _sectorsRetryAfter = DateTime.Now + MarketAuxRetryBackoff;
             AppLog.Error("加载板块失败", ex);
         }
         finally
@@ -3045,12 +3145,56 @@ public class PortfolioViewModel : ViewModelBase
     {
         if (IsMonitoring)
         {
+            _monitorStoppedByUser = true;
             StopMonitor();
         }
         else
         {
+            _monitorStoppedByUser = false;
+            _monitorPausedForBackground = false;
             StartMonitor();
         }
+    }
+
+    private bool _monitorStoppedByUser;
+
+    private bool _monitorPausedForBackground;
+
+    /// <summary>Android 进入后台：暂停 600ms 轮询但记住「用户原本在监测」，不改变用户意图。</summary>
+    public void PauseMonitorForBackground()
+    {
+        if (!IsMonitoring)
+        {
+            return;
+        }
+
+        _monitorTimer.Stop();
+        _monitorPausedForBackground = true;
+        IsMonitoring = false;
+        QuoteStatusText = "应用在后台，已暂停监测";
+    }
+
+    /// <summary>Android 回到前台：只恢复因后台而暂停的监测；用户手动停止的不会被偷偷重启。</summary>
+    public void ResumeMonitorFromBackground()
+    {
+        if (!_monitorPausedForBackground)
+        {
+            return;
+        }
+
+        _monitorPausedForBackground = false;
+        if (_monitorStoppedByUser)
+        {
+            return;
+        }
+
+        RebuildSymbols();
+        if (_symbols.Count == 0)
+        {
+            return;
+        }
+
+        BeginTimer();
     }
 
     /// <summary>
@@ -3063,6 +3207,8 @@ public class PortfolioViewModel : ViewModelBase
     /// <summary>开始日间监测：先确保已有日线，再按间隔轮询实时价。</summary>
     public void StartMonitor()
     {
+        _monitorStoppedByUser = false;
+        _monitorPausedForBackground = false;
         RebuildSymbols();
         if (_symbols.Count == 0)
         {
@@ -3183,6 +3329,12 @@ public class PortfolioViewModel : ViewModelBase
     /// <summary>回到前台时用：还在交易时段且没在监测，就重新拉起来。</summary>
     public void StartMonitorIfConfigured()
     {
+        // 用户手动点了「停止监测」后，从后台回来（或切换页面）不能再自动拉起。
+        if (_monitorStoppedByUser || _monitorPausedForBackground)
+        {
+            return;
+        }
+
         RebuildSymbols();
         if (IsMonitoring || _symbols.Count == 0)
         {
@@ -3445,6 +3597,13 @@ public class PortfolioViewModel : ViewModelBase
 
     private string _detailSymbol = string.Empty;
 
+    /// <summary>详情请求代号：切换标的后，晚回来的旧请求一律丢弃。</summary>
+    private int _detailRequestId;
+
+    private int _newsRequestId;
+
+    private bool IsCurrentDetailRequest(int requestId) => requestId == _detailRequestId;
+
     private BarSeries? _detailSeries;
 
     private RealtimeQuote? _lastDetailQuote;
@@ -3473,8 +3632,12 @@ public class PortfolioViewModel : ViewModelBase
             return;
         }
 
+        // 每次切换标的递增代号：晚回来的旧 K 线 / 盘口 / 资讯 / 资金流结果直接丢弃。
+        var requestId = ++_detailRequestId;
         _detailSymbol = info.TencentId;
-        _ = RefreshDetailExtrasAsync(info);
+        _lastDetailQuote = null;
+        _detailSeries = null;
+        _ = RefreshDetailExtrasAsync(info, requestId);
         var holding = _holdings.FirstOrDefault(h =>
             string.Equals(h.Symbol, info.TencentId, StringComparison.OrdinalIgnoreCase));
 
@@ -3484,6 +3647,11 @@ public class PortfolioViewModel : ViewModelBase
         if (!_series.TryGetValue(info.TencentId, out var series))
         {
             series = await _service.LoadSeriesAsync(info).ConfigureAwait(true);
+            if (requestId != _detailRequestId)
+            {
+                return;
+            }
+
             if (series is null)
             {
                 DetailStatusText = "K 线取数失败，请稍后重试";
@@ -3497,7 +3665,7 @@ public class PortfolioViewModel : ViewModelBase
 
         _detailSeries = series;
         RenderDetail(series);
-        _ = LoadMoneyFlowAsync(info);
+        _ = LoadMoneyFlowAsync(info, requestId);
     }
 
     /// <summary>
@@ -3572,9 +3740,14 @@ public class PortfolioViewModel : ViewModelBase
 
     }
 
-    private async Task LoadMoneyFlowAsync(SymbolInfo info)
+    private async Task LoadMoneyFlowAsync(SymbolInfo info, int requestId)
     {
         var series = await _moneyFlow.GetAsync(info, 120).ConfigureAwait(true);
+
+        if (!IsCurrentDetailRequest(requestId))
+        {
+            return;
+        }
 
         FlowStats.Clear();
 
@@ -3714,6 +3887,18 @@ public class PortfolioViewModel : ViewModelBase
             return;
         }
 
+        // 5 分钟缓存只对同一组合有效：持仓/成交变化后立即重算，否则增删改后曲线、区间收益、最大回撤会过期。
+        var fingerprint = string.Join("|",
+            effectiveTrades.Select(t => $"{t.Symbol}:{t.Side}:{t.Price:R}:{t.Shares:R}:{t.Date:yyyyMMdd}")
+                .OrderBy(s => s, StringComparer.Ordinal));
+        if (!force && string.Equals(fingerprint, _equityFingerprint, StringComparison.Ordinal)
+            && DateTime.Now - _equityLoadedAt < TimeSpan.FromMinutes(5) && HasEquity)
+        {
+            return;
+        }
+
+        var equityRequest = ++_equityRequestId;
+
         try
         {
             var symbols = effectiveTrades
@@ -3733,6 +3918,11 @@ public class PortfolioViewModel : ViewModelBase
                 if (!_series.TryGetValue(info.TencentId, out var series) || series.Bars.Count < 2)
                 {
                     series = await _service.LoadSeriesAsync(info).ConfigureAwait(true);
+                }
+
+                if (equityRequest != _equityRequestId)
+                {
+                    return;
                 }
 
                 if (series?.Bars.Count >= 2)
@@ -3762,6 +3952,11 @@ public class PortfolioViewModel : ViewModelBase
             }
 
             var result = EquityCurve.Compute(effectiveTrades, bars, benchmark);
+            if (equityRequest != _equityRequestId)
+            {
+                return;
+            }
+
             if (result.IsEmpty)
             {
                 EquitySummaryText = "成交记录不足，无法计算净值曲线";
@@ -3770,6 +3965,7 @@ public class PortfolioViewModel : ViewModelBase
 
             EquityPoints = result.Points;
             _equityLoadedAt = DateTime.Now;
+            _equityFingerprint = fingerprint;
 
             EquityReturnText = Format.Percent(result.PeriodReturn);
             EquityBenchmarkText = Format.Percent(result.BenchmarkReturn);
@@ -4371,6 +4567,7 @@ public class PortfolioViewModel : ViewModelBase
 
     private async Task SaveHoldingAsync()
     {
+        ClearPendingRemoveHolding();
         if (!SymbolParser.TryParse(EditSymbol, out var info, out var error))
         {
             StatusText = error;
@@ -4426,6 +4623,11 @@ public class PortfolioViewModel : ViewModelBase
 
     private void RemoveHolding()
     {
+        if (_pendingRemoveSymbol is not null)
+        {
+            return;
+        }
+
         if (!SymbolParser.TryParse(EditSymbol, out var info, out _))
         {
             StatusText = "请先在左侧填入要删除的代码";
@@ -4443,9 +4645,56 @@ public class PortfolioViewModel : ViewModelBase
             return;
         }
 
+        // 删除不可撤销：先进入待确认状态，用户在编辑区下方再点一次「确认删除」才真正移除。
+        _pendingRemoveSymbol = existing.Symbol;
+        OnPropertyChanged(nameof(HasPendingRemoveHolding), nameof(PendingRemoveHoldingText));
+    }
+
+    private string? _pendingRemoveSymbol;
+
+    /// <summary>是否正在等待用户确认删除持仓。</summary>
+    public bool HasPendingRemoveHolding => _pendingRemoveSymbol is not null;
+
+    /// <summary>删除确认提示（含代码与名称）。</summary>
+    public string PendingRemoveHoldingText
+    {
+        get
+        {
+            if (_pendingRemoveSymbol is null)
+            {
+                return string.Empty;
+            }
+
+            var holding = _holdings.FirstOrDefault(h =>
+                string.Equals(h.Symbol, _pendingRemoveSymbol, StringComparison.OrdinalIgnoreCase));
+            return holding is null
+                ? string.Empty
+                : $"确认删除 {holding.Name} {holding.Symbol}？删除后无法撤销，历史成交记录不受影响。";
+        }
+    }
+
+    private void ConfirmRemoveHolding()
+    {
+        var pending = _pendingRemoveSymbol;
+        if (pending is null)
+        {
+            return;
+        }
+
+        ClearPendingRemoveHolding();
+        var existing = _holdings.FirstOrDefault(h =>
+            string.Equals(h.Symbol, pending, StringComparison.OrdinalIgnoreCase));
+        if (existing is null)
+        {
+            StatusText = "该持仓已不存在";
+            StatusBrush = Palette.Warn;
+            return;
+        }
+
+        var code = SymbolParser.TryParse(existing.Symbol, out var info, out _) ? info.Code : existing.Symbol;
         _holdings.Remove(existing);
         EditSymbol = string.Empty;
-        StatusText = $"已删除 {info.Code}";
+        StatusText = $"已删除 {code}";
         StatusBrush = Palette.Secondary;
         UpdateEditHint();
         HoldingsChanged?.Invoke(this, EventArgs.Empty);
@@ -4458,6 +4707,17 @@ public class PortfolioViewModel : ViewModelBase
         {
             _ = RefreshAsync();
         }
+    }
+
+    private void ClearPendingRemoveHolding()
+    {
+        if (_pendingRemoveSymbol is null)
+        {
+            return;
+        }
+
+        _pendingRemoveSymbol = null;
+        OnPropertyChanged(nameof(HasPendingRemoveHolding), nameof(PendingRemoveHoldingText));
     }
 
     /// <summary>点击表格行时把该标的载入编辑区。</summary>

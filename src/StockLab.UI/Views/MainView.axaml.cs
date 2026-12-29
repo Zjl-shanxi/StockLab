@@ -378,4 +378,13 @@ public partial class MainView : UserControl
             viewModel.RemoveSymbol(item);
         }
     }
+
+    /// <summary>关闭全局「配置未保存」错误条。</summary>
+    private void OnDismissSettingsErrorClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel viewModel)
+        {
+            viewModel.DismissSettingsError();
+        }
+    }
 }

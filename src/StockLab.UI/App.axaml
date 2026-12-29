@@ -38,12 +38,13 @@
         <SolidColorBrush x:Key="BrushViolet" Color="#A855F7" />
 
         <LinearGradientBrush x:Key="BrushAccentGradient" StartPoint="0%,0%" EndPoint="100%,100%">
-            <GradientStop Offset="0" Color="#60A5FA" />
-            <GradientStop Offset="1" Color="#2563EB" />
+            <!--  白字按钮：渐变两端都 ≥4.5:1，旧的浅蓝 #60A5FA 只有 2.5:1  -->
+            <GradientStop Offset="0" Color="#2563EB" />
+            <GradientStop Offset="1" Color="#1D4ED8" />
         </LinearGradientBrush>
         <LinearGradientBrush x:Key="BrushAccentGradientHover" StartPoint="0%,0%" EndPoint="100%,100%">
-            <GradientStop Offset="0" Color="#93C5FD" />
-            <GradientStop Offset="1" Color="#3B82F6" />
+            <GradientStop Offset="0" Color="#1D4ED8" />
+            <GradientStop Offset="1" Color="#1E40AF" />
         </LinearGradientBrush>
         <LinearGradientBrush x:Key="BrushWindowBackdrop" StartPoint="0%,0%" EndPoint="60%,100%">
             <GradientStop Offset="0" Color="#0B0D13" />

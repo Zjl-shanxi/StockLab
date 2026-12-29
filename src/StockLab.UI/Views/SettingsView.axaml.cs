@@ -17,6 +17,8 @@ public partial class SettingsView : UserControl
 {
     private bool _settingsStacked;
 
+    private bool _capturingHotkey;
+
     /// <summary>手机竖屏：没有物理键盘，隐藏快捷键卡片。</summary>
     private void ApplyMobileLayout(double width)
     {
@@ -80,9 +82,27 @@ public partial class SettingsView : UserControl
         }
     }
 
-    /// <summary>捕获用户按下的组合键，直接写入并应用。</summary>
+    /// <summary>只有明确进入捕获模式后才读取按键；平时 Enter / Space / Tab 必须保持按钮激活与焦点导航。</summary>
     private void OnHotkeyKeyDown(object? sender, KeyEventArgs e)
     {
+        if (!_capturingHotkey)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Escape)
+        {
+            EndHotkeyCapture();
+            e.Handled = true;
+            return;
+        }
+
+        // 没有修饰键的单键（Tab / Enter / Space 等）不当作热键，避免把键盘导航键写进配置。
+        if (e.KeyModifiers == KeyModifiers.None)
+        {
+            return;
+        }
+
         var text = HotkeyCapture.FromKey(e.Key, e.KeyModifiers);
         if (text is null)
         {
@@ -95,7 +115,36 @@ public partial class SettingsView : UserControl
             viewModel.ApplyHotkeyCommand.Execute(null);
         }
 
+        EndHotkeyCapture();
         e.Handled = true;
+    }
+
+    private void OnHotkeyCaptureClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _capturingHotkey = true;
+        var button = this.FindControl<Button>("HotkeyCaptureButton");
+        if (button is not null)
+        {
+            button.Content = "请按组合键…（Esc 取消）";
+            button.Focus();
+        }
+    }
+
+    private void OnHotkeyCaptureLostFocus(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => EndHotkeyCapture();
+
+    private void EndHotkeyCapture()
+    {
+        if (!_capturingHotkey)
+        {
+            return;
+        }
+
+        _capturingHotkey = false;
+        var button = this.FindControl<Button>("HotkeyCaptureButton");
+        if (button is not null)
+        {
+            button.Content = "按键捕获";
+        }
     }
 
     private void OnThemeSystemClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>

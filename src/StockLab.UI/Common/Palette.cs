@@ -53,12 +53,12 @@ public static class Palette
 
         Text.Color = isDark ? Color.Parse("#FAFAFA") : Color.Parse("#09090B");
         Secondary.Color = isDark ? Color.Parse("#D4D4D8") : Color.Parse("#3F3F46");
-        Muted.Color = isDark ? Color.Parse("#A1A1AA") : Color.Parse("#71717A");
+        Muted.Color = isDark ? Color.Parse("#A1A1AA") : Color.Parse("#52525B");
         Accent.Color = isDark ? Color.Parse("#3B82F6") : Color.Parse("#2563EB");
         AccentSoft.Color = isDark ? Color.Parse("#172554") : Color.Parse("#EFF6FF");
-        Up.Color = isDark ? Color.Parse("#FF5C6C") : Color.Parse("#E5484D");
-        Down.Color = isDark ? Color.Parse("#2BD9A0") : Color.Parse("#12A594");
-        Warn.Color = isDark ? Color.Parse("#FBBF24") : Color.Parse("#F59E0B");
+        Up.Color = isDark ? Color.Parse("#FF5C6C") : Color.Parse("#B91C1C");
+        Down.Color = isDark ? Color.Parse("#2BD9A0") : Color.Parse("#0F766E");
+        Warn.Color = isDark ? Color.Parse("#FBBF24") : Color.Parse("#B45309");
         Violet.Color = isDark ? Color.Parse("#A855F7") : Color.Parse("#9333EA");
     }
 }

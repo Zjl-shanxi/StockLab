@@ -125,17 +125,17 @@
   <!--  上一交易日连板对照：逐只标出晋级 / 炸板 / 断板  -->
             <Border Classes="Card" Padding="12" IsVisible="{Binding HasPrevLadders}">
                 <StackPanel Spacing="8">
-                    <Grid ColumnDefinitions="*,Auto">
+                    <!--  标题和摘要上下两行：360dp 时标题+长 Caption 挤在同一行会重叠裁切  -->
+                    <StackPanel Spacing="4">
                         <TextBlock FontSize="14.5"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource BrushText}"
-                                       Text="上一交易日连板对照" />
-                        <TextBlock Grid.Column="1"
-                                   FontSize="10.5"
-                                   VerticalAlignment="Center"
+                                   Text="上一交易日连板对照" />
+                        <TextBlock FontSize="10.5"
                                    Foreground="{DynamicResource BrushTextSecondary}"
-                                   Text="{Binding PrevLadderCaption}" />
-                    </Grid>
+                                   Text="{Binding PrevLadderCaption}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
                     <TextBlock FontSize="11"
                                Foreground="{DynamicResource BrushWarn}"
                                Text="{Binding LadderCompareText}"

@@ -6,6 +6,7 @@
 //  UpdateAuthor：    DeepSeek
 //  ********************************************
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using StockLab.Core.Data;
 using StockLab.Core.Data.Realtime;
@@ -27,7 +28,8 @@ public sealed class RealtimeQuoteService
 
     private readonly List<IRealtimeQuoteSource> _sources;
 
-    private readonly Dictionary<string, (RealtimeQuote Quote, DateTime At)> _cache = new(StringComparer.OrdinalIgnoreCase);
+    // 刷新、详情、自选等可能并发抓取；普通 Dictionary 并发写会抛异常/损坏。
+    private readonly ConcurrentDictionary<string, (RealtimeQuote Quote, DateTime At)> _cache = new(StringComparer.OrdinalIgnoreCase);
 
     public RealtimeQuoteService(IEnumerable<IRealtimeQuoteSource>? sources = null)
     {
@@ -128,10 +130,12 @@ public sealed class RealtimeQuoteService
         var errors = new List<string>();
 
         // 所有源同时发出请求，按返回先后取第一个有效结果
+        // 胜出后立即取消其余仍挂着的请求，避免 600ms 轮询不断累积慢源的 10 秒请求。
+        using var race = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var pending = new List<Task<(IRealtimeQuoteSource Source, RealtimeQuoteFetch? Fetch, string? Error, long Ms)>>();
         foreach (var source in OrderedSources())
         {
-            pending.Add(RunAsync(source, missing, cancellationToken));
+            pending.Add(RunAsync(source, missing, race.Token));
         }
 
         while (pending.Count > 0)
@@ -151,6 +155,8 @@ public sealed class RealtimeQuoteService
                 LastSourceName = result.Source.Name;
                 LastFetchedAt = now;
                 LastLatencyMs = result.Ms;
+
+                race.Cancel();
 
                 return new RealtimeQuoteBatch
                 {

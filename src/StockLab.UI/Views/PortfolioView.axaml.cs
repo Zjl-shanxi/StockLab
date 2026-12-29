@@ -54,6 +54,8 @@ public partial class PortfolioView : UserControl
 
     private UniformGrid? _factorStatsPanel;
 
+    private UniformGrid? _equityStatsPanel;
+
     private DispatcherTimer? _scrollIdleTimer;
 
     private static readonly string[] AnalysisTabs = { "factor", "risk", "detail", "book", "sector", "space", "research" };
@@ -160,6 +162,7 @@ public partial class PortfolioView : UserControl
         _bookStatsPanel ??= this.GetVisualDescendants().OfType<UniformGrid>().FirstOrDefault(g => g.Name == "BookStatsPanel");
         _riskStatsPanel ??= this.GetVisualDescendants().OfType<UniformGrid>().FirstOrDefault(g => g.Name == "RiskStatsPanel");
         _factorStatsPanel ??= this.GetVisualDescendants().OfType<UniformGrid>().FirstOrDefault(g => g.Name == "FactorStatsPanel");
+        _equityStatsPanel ??= this.GetVisualDescendants().OfType<UniformGrid>().FirstOrDefault(g => g.Name == "EquityStatsPanel");
         var phone = width < 720d;
         if (_kpiPanel is not null)
         {
@@ -180,6 +183,12 @@ public partial class PortfolioView : UserControl
         if (_factorStatsPanel is not null)
         {
             _factorStatsPanel.Columns = phone ? 2 : 3;
+        }
+
+        // 组合净值复盘：4 个统计格在手机改成 2×2，避免「同期沪深300」「上涨交易日占比」被硬裁。
+        if (_equityStatsPanel is not null)
+        {
+            _equityStatsPanel.Columns = phone ? 2 : 4;
         }
 
         MobileAddButton.IsVisible = phone;
@@ -294,7 +303,7 @@ public partial class PortfolioView : UserControl
         LayoutUpdated += (_, _) =>
         {
             if (_kpiPanel is null || _bookStatsPanel is null
-                || _riskStatsPanel is null || _factorStatsPanel is null)
+                || _riskStatsPanel is null || _factorStatsPanel is null || _equityStatsPanel is null)
             {
                 ApplyPhoneLayout(Bounds.Width);
             }

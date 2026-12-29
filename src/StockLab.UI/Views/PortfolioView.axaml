@@ -78,6 +78,28 @@
                                         Command="{Binding RemoveHoldingCommand}"
                                         Content="删除" />
                             </Grid>
+                            <!--  删除二次确认：避免误点后不可撤销地丢掉一条持仓  -->
+                            <Border IsVisible="{Binding HasPendingRemoveHolding}"
+                                    Background="{DynamicResource BrushPanelSoft}"
+                                    BorderBrush="{DynamicResource BrushWarn}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="10,8">
+                                <StackPanel Spacing="8">
+                                    <TextBlock FontSize="11.5"
+                                               Foreground="{DynamicResource BrushText}"
+                                               Text="{Binding PendingRemoveHoldingText}"
+                                               TextWrapping="Wrap" />
+                                    <Grid ColumnDefinitions="*,10,*">
+                                        <Button Height="34" Classes="Ghost"
+                                                Command="{Binding CancelRemoveHoldingCommand}"
+                                                Content="取消" />
+                                        <Button Grid.Column="2" Height="34" Classes="Primary"
+                                                Command="{Binding ConfirmRemoveHoldingCommand}"
+                                                Content="确认删除" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
                             <Button Height="32"
                                     Margin="0,6,0,0"
                                     Classes="Ghost"
@@ -616,36 +638,37 @@
                                    Text="{Binding EquityNoteText}"
                                    TextWrapping="Wrap" />
 
-                        <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="10">
-                            <Border Padding="10,7" Background="{DynamicResource BrushPanelSoft}" CornerRadius="9">
+                        <!--  手机 2×2、桌面 4 列；用 UniformGrid 由 ApplyPhoneLayout 切换列数，避免 360dp 标签被硬裁  -->
+                        <UniformGrid x:Name="EquityStatsPanel" Columns="4" Margin="0,0,-10,-8">
+                            <Border Margin="0,0,10,8" Padding="10,7" Background="{DynamicResource BrushPanelSoft}" CornerRadius="9">
                                 <StackPanel Spacing="1">
                                     <TextBlock FontSize="13" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold"
                                                Foreground="{DynamicResource BrushUp}" Text="{Binding EquityReturnText}" />
-                                    <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="区间收益" />
+                                    <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="区间收益" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
-                            <Border Grid.Column="1" Padding="10,7" Background="{DynamicResource BrushPanelSoft}" CornerRadius="9">
+                            <Border Margin="0,0,10,8" Padding="10,7" Background="{DynamicResource BrushPanelSoft}" CornerRadius="9">
                                 <StackPanel Spacing="1">
                                     <TextBlock FontSize="13" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold"
                                                Foreground="{DynamicResource BrushTextSecondary}" Text="{Binding EquityBenchmarkText}" />
-                                    <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="同期沪深300" />
+                                    <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="同期沪深300" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
-                            <Border Grid.Column="2" Padding="10,7" Background="{DynamicResource BrushPanelSoft}" CornerRadius="9">
+                            <Border Margin="0,0,10,8" Padding="10,7" Background="{DynamicResource BrushPanelSoft}" CornerRadius="9">
                                 <StackPanel Spacing="1">
                                     <TextBlock FontSize="13" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold"
                                                Foreground="{DynamicResource BrushDown}" Text="{Binding EquityDrawdownText}" />
-                                    <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="最大回撤" />
+                                    <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="最大回撤" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
-                            <Border Grid.Column="3" Padding="10,7" Background="{DynamicResource BrushPanelSoft}" CornerRadius="9">
+                            <Border Margin="0,0,10,8" Padding="10,7" Background="{DynamicResource BrushPanelSoft}" CornerRadius="9">
                                 <StackPanel Spacing="1">
                                     <TextBlock FontSize="13" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold"
                                                Foreground="{DynamicResource BrushText}" Text="{Binding EquityWinRateText}" />
-                                    <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="上涨交易日占比" />
+                                    <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="上涨交易日占比" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
-                        </Grid>
+                        </UniformGrid>
 
                     </StackPanel>
                 </Border>
@@ -1210,7 +1233,7 @@
                             <ItemsControl x:Name="DetailRangeControl" ItemsSource="{Binding RangeOptions}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal" Spacing="6" />
+                                        <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="2" />
                                     </ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>

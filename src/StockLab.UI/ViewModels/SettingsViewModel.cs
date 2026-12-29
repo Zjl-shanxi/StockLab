@@ -123,6 +123,8 @@ public sealed class SettingsViewModel : ViewModelBase
     /// <summary>主题变化后刷新与外观相关的绑定（含选中态）。</summary>
     public void NotifyThemeChanged()
     {
+        // 主题可能从持仓页顶栏切换，这里以 ThemeManager 的原始模式为准，避免设置页选中态滞后。
+        _themeMode = Common.ThemeManager.Mode;
         OnPropertyChanged(nameof(ThemeModeText));
         OnPropertyChanged(nameof(ThemeMode));
         OnPropertyChanged(nameof(ThemeIsSystem));

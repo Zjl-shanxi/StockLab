@@ -199,7 +199,7 @@ public class MainViewModel : ViewModelBase
             },
             () =>
             {
-                _themeMode = Settings.ThemeMode;
+                _themeMode = ThemeManager.Mode;
                 _hotkeyToggleFloat = Settings.HotkeyText;
                 _realtimePriority = Settings.RealtimePriority.Select(p => p.Id).ToList();
                 _dailyPriority = Settings.DailyPriority.Select(p => p.Id).ToList();
@@ -211,6 +211,8 @@ public class MainViewModel : ViewModelBase
 
         Portfolio = new PortfolioViewModel(() => SelectedSource, RequestSave, () => SettingsDirectory, _market);
         Portfolio.HoldingsChanged += (_, _) => SyncWatchlistFromHoldings(dropLegacyDefaults: false);
+        // 顶栏 / 持仓页切换主题或系统深浅色变化时，同步设置页的选中态与文案。
+        ThemeManager.ThemeChanged += (_, _) => Settings.NotifyThemeChanged();
 
         AddSymbolCommand = new RelayCommand(_ => AddSymbol());
         RemoveSymbolCommand = new RelayCommand(parameter => RemoveSymbol(parameter as WatchlistItem));
@@ -1761,6 +1763,48 @@ public class MainViewModel : ViewModelBase
             : saved
                 ? $"已保存 · {_settingsStore.FilePath}"
                 : $"保存失败：{_settingsStore.LastError ?? "请检查目录写入权限"}";
+        // 保存失败以前只出现在回测页侧栏，用户在持仓页看不到；提升为全局错误条。
+        if (!_settingsStore.IsPersistent)
+        {
+            HasSettingsError = true;
+            SettingsErrorText = "当前平台不支持本地文件，本次修改仅在运行期间有效。";
+        }
+        else if (!saved)
+        {
+            HasSettingsError = true;
+            SettingsErrorText = $"配置保存失败：{_settingsStore.LastError ?? "请检查目录写入权限"}。刚才的修改在重启后会丢失。";
+            AppLog.Error(SettingsErrorText);
+        }
+        else if (HasSettingsError)
+        {
+            HasSettingsError = false;
+            SettingsErrorText = string.Empty;
+        }
+    }
+
+    private bool _hasSettingsError;
+
+    private string _settingsErrorText = string.Empty;
+
+    /// <summary>配置写入失败 / 不可持久化时，主界面显示可关闭的全局错误条。</summary>
+    public bool HasSettingsError
+    {
+        get => _hasSettingsError;
+        private set => SetProperty(ref _hasSettingsError, value);
+    }
+
+    /// <summary>全局配置错误文本。</summary>
+    public string SettingsErrorText
+    {
+        get => _settingsErrorText;
+        private set => SetProperty(ref _settingsErrorText, value);
+    }
+
+    /// <summary>用户确认已知晓本次保存失败。</summary>
+    public void DismissSettingsError()
+    {
+        HasSettingsError = false;
+        SettingsErrorText = string.Empty;
     }
 
     private void OnWatchlistItemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -1819,7 +1863,7 @@ public class MainViewModel : ViewModelBase
         StatusBrush = Palette.Accent;
     }
 
-    /// <summary>移除一只自选股；若它来自持仓，则一并从持仓中删除，保证两边一致。</summary>
+    /// <summary>移除一只自选股；持仓标的必须在持仓页单独确认删除，避免在回测页误删真实持仓。</summary>
     public void RemoveSymbol(WatchlistItem? item)
     {
         if (item is null)
@@ -1828,18 +1872,20 @@ public class MainViewModel : ViewModelBase
         }
 
         var wasHolding = item.IsFromHolding;
-        item.PropertyChanged -= OnWatchlistItemChanged;
-        Watchlist.Remove(item);
-
         if (wasHolding)
         {
-            Portfolio.RemoveHoldingBySymbol(item.Symbol);
+            StatusText = $"{item.ShortCode} 来自当前持仓，请到持仓页删除；回测页的 ✕ 只移除手动添加的自选";
+            StatusBrush = Palette.Warn;
+            return;
         }
+
+        item.PropertyChanged -= OnWatchlistItemChanged;
+        Watchlist.Remove(item);
 
         RefreshWatchlistCounters();
         SaveSettings();
 
-        StatusText = wasHolding ? $"已从持仓与自选股移除 {item.ShortCode}" : $"已移除 {item.ShortCode}";
+        StatusText = $"已移出自选 {item.ShortCode}（持仓不受影响）";
         StatusBrush = Palette.Secondary;
     }
 

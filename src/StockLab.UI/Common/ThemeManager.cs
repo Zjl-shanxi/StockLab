@@ -9,7 +9,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Styling;
+using Avalonia.Threading;
 
 namespace StockLab.UI.Common;
 
@@ -36,12 +38,13 @@ public static class ThemeManager
         ["BrushBorderSoft"] = ("#1B1D24", "#EEF0F4"),
         ["BrushText"] = ("#FAFAFA", "#09090B"),
         ["BrushTextSecondary"] = ("#D4D4D8", "#3F3F46"),
-        ["BrushTextMuted"] = ("#A1A1AA", "#71717A"),
+        // 浅色主题的文字/语义色整体加深，保证 11px 小字在白底也达到 4.5:1 左右对比度。
+        ["BrushTextMuted"] = ("#A1A1AA", "#52525B"),
         ["BrushAccent"] = ("#3B82F6", "#2563EB"),
         ["BrushAccentSoft"] = ("#172554", "#EFF6FF"),
-        ["BrushUp"] = ("#FF5C6C", "#E5484D"),
-        ["BrushDown"] = ("#2BD9A0", "#12A594"),
-        ["BrushWarn"] = ("#FBBF24", "#F59E0B"),
+        ["BrushUp"] = ("#FF5C6C", "#B91C1C"),
+        ["BrushDown"] = ("#2BD9A0", "#0F766E"),
+        ["BrushWarn"] = ("#FBBF24", "#B45309"),
         ["BrushViolet"] = ("#A855F7", "#9333EA"),
         ["TextControlBackground"] = ("#0D0E11", "#FFFFFF"),
         ["TextControlBackgroundPointerOver"] = ("#15171C", "#F3F4F6"),
@@ -95,6 +98,13 @@ public static class ThemeManager
 
     private static readonly List<Window> Windows = new();
 
+    private static string _mode = System;
+
+    private static bool _platformHooked;
+
+    /// <summary>用户选择的原始主题模式：system / dark / light（与已解析的 Current 不同）。</summary>
+    public static string Mode => _mode;
+
     /// <summary>当前主题（"dark" / "light"）。</summary>
     public static string Current { get; private set; } = Dark;
 
@@ -129,7 +139,61 @@ public static class ThemeManager
 
     public static void Apply(string? theme)
     {
-        var resolved = Resolve(theme);
+        _mode = theme switch
+        {
+            Light => Light,
+            Dark => Dark,
+            _ => System,
+        };
+        HookPlatformTheme();
+
+        ApplyResolved(Resolve(_mode));
+    }
+
+    /// <summary>订阅系统深浅色变化：仅「跟随系统」时实时重算主题。</summary>
+    private static void HookPlatformTheme()
+    {
+        if (_platformHooked)
+        {
+            return;
+        }
+
+        try
+        {
+            var settings = Application.Current?.PlatformSettings;
+            if (settings is null)
+            {
+                return;
+            }
+
+            settings.ColorValuesChanged += OnColorValuesChanged;
+            _platformHooked = true;
+        }
+        catch
+        {
+            // 无头或平台不支持时忽略，主题仍可通过手动切换生效。
+        }
+    }
+
+    private static void OnColorValuesChanged(object? sender, PlatformColorValues e)
+    {
+        if (!string.Equals(_mode, System, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        // 平台事件可能来自非 UI 线程；统一切回 UI 线程重新应用。
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (string.Equals(_mode, System, StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyResolved(Resolve(System));
+            }
+        });
+    }
+
+    private static void ApplyResolved(string resolved)
+    {
         var dark = resolved != Light;
         Current = dark ? Dark : Light;
 

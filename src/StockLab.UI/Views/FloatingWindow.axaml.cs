@@ -28,6 +28,8 @@ public partial class FloatingWindow : Window
 
     private int _rollIndex;
 
+    private PortfolioViewModel? _hookedViewModel;
+
     public FloatingWindow()
     {
         InitializeComponent();
@@ -42,7 +44,12 @@ public partial class FloatingWindow : Window
         // 只在第一次显示时定位；之后隐藏再显示沿用上次位置
         Opened += (_, _) => ApplyInitialPosition();
         PositionChanged += (_, _) => MonitorHost.LastFloatingPosition = Position;
-        Closed += (_, _) => _rollTimer.Stop();
+        Closed += (_, _) =>
+        {
+            _rollTimer.Stop();
+            // 窗口关闭后必须退订共享的 PortfolioViewModel，否则反复开合浮窗会残留窗口实例与轮播回调。
+            DetachViewModel();
+        };
     }
 
     private PortfolioViewModel? ViewModel => DataContext as PortfolioViewModel;
@@ -102,12 +109,29 @@ public partial class FloatingWindow : Window
 
     private void HookViewModel()
     {
+        if (ReferenceEquals(_hookedViewModel, ViewModel))
+        {
+            RefreshRolling();
+            return;
+        }
+
+        DetachViewModel();
         if (ViewModel is { } viewModel)
         {
             viewModel.PropertyChanged += OnViewModelPropertyChanged;
+            _hookedViewModel = viewModel;
         }
 
         RefreshRolling();
+    }
+
+    private void DetachViewModel()
+    {
+        if (_hookedViewModel is not null)
+        {
+            _hookedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _hookedViewModel = null;
+        }
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)

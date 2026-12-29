@@ -170,6 +170,7 @@
                                  Text="{Binding HotkeyText, Mode=TwoWay}"
                                  Watermark="例如 Ctrl+` 或 Ctrl+Alt+F" />
                         <Button Grid.Column="1"
+                                x:Name="HotkeyCaptureButton"
                                 Height="34"
                                 Padding="14,0"
                                 Classes="Ghost"
@@ -180,6 +181,8 @@
                                 VerticalContentAlignment="Center"
                                 KeyDown="OnHotkeyKeyDown"
                                 PointerPressed="OnCapturePointerPressed"
+                                Click="OnHotkeyCaptureClick"
+                                LostFocus="OnHotkeyCaptureLostFocus"
                                 ToolTip.Tip="点这里，然后直接按下组合键（例如 Ctrl+~）" />
                         <Button Grid.Column="2"
                                 Height="34"

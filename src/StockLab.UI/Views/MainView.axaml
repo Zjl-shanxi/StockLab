@@ -272,6 +272,8 @@
                                                             Click="OnRemoveWatchlistClick"
                                                             Content="✕"
                                                             FontSize="11"
+                                                            IsVisible="{Binding !IsFromHolding}"
+                                                            ToolTip.Tip="移出自选（不影响持仓）"
                                                             Tag="{Binding}" />
                                                 </Grid>
                                             </DataTemplate>
@@ -471,14 +473,8 @@
                     <!--  多标的对比  -->
                     <Border Classes="Card" IsVisible="{Binding HasCompare}">
                         <StackPanel Spacing="10">
-                            <Grid ColumnDefinitions="*,Auto">
-                                <StackPanel VerticalAlignment="Center" Orientation="Horizontal" Spacing="10">
-                                    <TextBlock Classes="CardTitle" Text="多标的对比" />
-                                    <TextBlock VerticalAlignment="Center"
-                                               FontSize="11"
-                                               Foreground="{DynamicResource BrushTextMuted}"
-                                               Text="{Binding CompareSummaryText}" />
-                                </StackPanel>
+                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="4">
+                                <TextBlock Classes="CardTitle" VerticalAlignment="Center" Text="多标的对比" />
                                 <StackPanel Grid.Column="1"
                                             VerticalAlignment="Center"
                                             Orientation="Horizontal"
@@ -499,8 +495,16 @@
                                             Command="{Binding ClearCompareCommand}"
                                             Content="清空" />
                                 </StackPanel>
+                                <!--  摘要单独一行并换行：手机宽度下不再和标题 / 清空按钮抢同一行被裁  -->
+                                <TextBlock Grid.Row="1" Grid.ColumnSpan="2"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource BrushTextMuted}"
+                                               Text="{Binding CompareSummaryText}"
+                                               TextWrapping="Wrap" />
                             </Grid>
 
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel MinWidth="930" Spacing="10">
                             <Grid Margin="8,4,8,2" ColumnDefinitions="78,150,86,86,86,86,86,60,60,80" ColumnSpacing="8">
                                 <TextBlock FontSize="10.5" Foreground="{DynamicResource BrushTextMuted}" Text="标的" />
                                 <TextBlock Grid.Column="1" FontSize="10.5" Foreground="{DynamicResource BrushTextMuted}" Text="名称" />
@@ -612,6 +616,8 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            </StackPanel>
+                            </ScrollViewer>
                         </StackPanel>
                     </Border>
 
@@ -637,7 +643,8 @@
                                 </StackPanel>
                                 <TextBlock FontSize="12"
                                            Foreground="{DynamicResource BrushTextSecondary}"
-                                           Text="{Binding ResultSubtitle}" />
+                                           Text="{Binding ResultSubtitle}"
+                                           TextWrapping="Wrap" />
                                 <Border Background="#241B0F"
                                         BorderBrush="#4A3418"
                                         BorderThickness="1"
@@ -738,18 +745,16 @@
                     <!--  偏离率走势  -->
                     <Border Classes="Card">
                         <StackPanel Spacing="10">
-                            <Grid ColumnDefinitions="Auto,*,Auto">
-                                <StackPanel VerticalAlignment="Center" Orientation="Horizontal" Spacing="10">
-                                    <TextBlock Classes="CardTitle" Text="偏离率走势" />
-                                    <TextBlock VerticalAlignment="Center"
-                                               FontSize="11"
-                                               Foreground="{DynamicResource BrushTextMuted}"
-                                               Text="绿区买入 / 红区卖出，三角为实际成交点" />
-                                </StackPanel>
-                                <ItemsControl Grid.Column="2" ItemsSource="{Binding DeviationLegend}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="CardTitle" Text="偏离率走势" />
+                                <TextBlock FontSize="11"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           Text="绿区买入 / 红区卖出，三角为实际成交点"
+                                           TextWrapping="Wrap" />
+                                <ItemsControl ItemsSource="{Binding DeviationLegend}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
-                                            <StackPanel Orientation="Horizontal" Spacing="14" />
+                                            <WrapPanel Orientation="Horizontal" ItemSpacing="14" LineSpacing="4" />
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
@@ -766,7 +771,7 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                            </Grid>
+                            </StackPanel>
                             <controls:ChartView Height="268"
                                                 Background="Transparent"
                                                 Model="{Binding DeviationChart}" />
@@ -776,18 +781,16 @@
                     <!--  价格与均线  -->
                     <Border Classes="Card">
                         <StackPanel Spacing="10">
-                            <Grid ColumnDefinitions="Auto,*,Auto">
-                                <StackPanel VerticalAlignment="Center" Orientation="Horizontal" Spacing="10">
-                                    <TextBlock Classes="CardTitle" Text="价格与均线" />
-                                    <TextBlock VerticalAlignment="Center"
-                                               FontSize="11"
-                                               Foreground="{DynamicResource BrushTextMuted}"
-                                               Text="红涨绿跌 K 线，叠加均线与买卖点" />
-                                </StackPanel>
-                                <ItemsControl Grid.Column="2" ItemsSource="{Binding PriceLegend}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="CardTitle" Text="价格与均线" />
+                                <TextBlock FontSize="11"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           Text="红涨绿跌 K 线，叠加均线与买卖点"
+                                           TextWrapping="Wrap" />
+                                <ItemsControl ItemsSource="{Binding PriceLegend}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
-                                            <StackPanel Orientation="Horizontal" Spacing="14" />
+                                            <WrapPanel Orientation="Horizontal" ItemSpacing="14" LineSpacing="4" />
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
@@ -804,7 +807,7 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                            </Grid>
+                            </StackPanel>
                             <controls:ChartView Height="300"
                                                 Background="Transparent"
                                                 Model="{Binding PriceChart}" />
@@ -814,18 +817,16 @@
                     <!--  收益对比  -->
                     <Border Classes="Card">
                         <StackPanel Spacing="10">
-                            <Grid ColumnDefinitions="Auto,*,Auto">
-                                <StackPanel VerticalAlignment="Center" Orientation="Horizontal" Spacing="10">
-                                    <TextBlock Classes="CardTitle" Text="收益对比" />
-                                    <TextBlock VerticalAlignment="Center"
-                                               FontSize="11"
-                                               Foreground="{DynamicResource BrushTextMuted}"
-                                               Text="策略净值 vs 基准指数 vs 个股买入持有" />
-                                </StackPanel>
-                                <ItemsControl Grid.Column="2" ItemsSource="{Binding EquityLegend}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="CardTitle" Text="收益对比" />
+                                <TextBlock FontSize="11"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           Text="策略净值 vs 基准指数 vs 个股买入持有"
+                                           TextWrapping="Wrap" />
+                                <ItemsControl ItemsSource="{Binding EquityLegend}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
-                                            <StackPanel Orientation="Horizontal" Spacing="14" />
+                                            <WrapPanel Orientation="Horizontal" ItemSpacing="14" LineSpacing="4" />
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
@@ -842,7 +843,7 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                            </Grid>
+                            </StackPanel>
                             <controls:ChartView Height="240"
                                                 Background="Transparent"
                                                 Model="{Binding EquityChart}" />
@@ -902,6 +903,8 @@
                                            Text="{Binding TradeCountText}" />
                             </StackPanel>
 
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel MinWidth="850" Spacing="10">
                             <Grid Margin="0,4,0,2" ColumnDefinitions="40,98,80,98,80,74,104,80,60,64"
                             ColumnSpacing="8">
                                 <TextBlock FontSize="10.5" Foreground="{DynamicResource BrushTextMuted}" Text="#" />
@@ -981,6 +984,8 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            </StackPanel>
+                            </ScrollViewer>
 
                             <TextBlock Margin="0,6,0,2"
                                        FontSize="11.5"
@@ -1015,6 +1020,38 @@
 
         <!--  持仓总览：桌面 / 手机共用同一个 PortfolioView（窄屏自动重排，功能不再分叉）  -->
         <Panel x:Name="DesktopPortfolioHost" IsVisible="{Binding IsPortfolioPage}" />
+
+            <!-- 配置保存失败：全局可见，不依赖回测页侧栏 -->
+            <Border IsVisible="{Binding HasSettingsError}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Bottom"
+                    Margin="16,0,16,84"
+                    Padding="14,10"
+                    MaxWidth="560"
+                    CornerRadius="14"
+                    Background="{DynamicResource BrushBgElevated}"
+                    BorderBrush="{DynamicResource BrushUp}"
+                    BorderThickness="1"
+                    BoxShadow="0 8 24 0 #44000000"
+                    ZIndex="21">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Border Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center"
+                            Background="{DynamicResource BrushUp}" />
+                    <StackPanel Spacing="2" MaxWidth="440">
+                        <TextBlock FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BrushUp}" Text="配置未保存" />
+                        <TextBlock FontSize="12.5"
+                                   Foreground="{DynamicResource BrushText}"
+                                   Text="{Binding SettingsErrorText}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button VerticalAlignment="Center"
+                            Classes="Ghost"
+                            Padding="10,4"
+                            Click="OnDismissSettingsErrorClick"
+                            Content="知道了" />
+                </StackPanel>
+            </Border>
 
             <!-- 全局提醒气泡 -->
             <Border IsVisible="{Binding Portfolio.IsToastVisible}"

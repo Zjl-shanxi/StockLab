@@ -28,11 +28,22 @@ namespace StockLab.Android;
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode)]
 public class MainActivity : AvaloniaMainActivity
 {
+    private static int _crashHookInstalled;
+
+    private FrameCallback? _frameCallback;
+
+    private Choreographer? _choreographer;
+
     /// <inheritdoc />
     protected override void OnCreate(global::Android.OS.Bundle? savedInstanceState)
     {
         // 原生线程/未捕获异常也落盘，闪退后可以从 files/logs 里取
-        global::Android.Runtime.AndroidEnvironment.UnhandledExceptionRaiser += (_, e) => CrashLog.Write(e.Exception);
+        // 静态事件只在进程内订阅一次；Activity 重建时重复订阅会让每个异常被写多次。
+        if (global::System.Threading.Interlocked.Exchange(ref _crashHookInstalled, 1) == 0)
+        {
+            global::Android.Runtime.AndroidEnvironment.UnhandledExceptionRaiser += OnUnhandledException;
+        }
+
         base.OnCreate(savedInstanceState);
         ApplyMaxFrameRate();
         StartFrameMeter();
@@ -43,9 +54,16 @@ public class MainActivity : AvaloniaMainActivity
     /// <inheritdoc />
     protected override void OnDestroy()
     {
+        // 必须在销毁时移除逐帧回调，否则字体缩放 / 语言变化导致重建后会有多份回调叠加。
+        _frameCallback?.Cancel();
+        _frameCallback = null;
+        _choreographer = null;
         ThemeManager.ThemeChanged -= OnThemeChanged;
         base.OnDestroy();
     }
+
+    private static void OnUnhandledException(object? sender, global::Android.Runtime.RaiseThrowableEventArgs e) =>
+        CrashLog.Write(e.Exception);
 
     /// <inheritdoc />
     public override void OnConfigurationChanged(global::Android.Content.Res.Configuration newConfig)
@@ -132,6 +150,8 @@ public class MainActivity : AvaloniaMainActivity
             }
 
             var callback = new FrameCallback(choreographer);
+            _choreographer = choreographer;
+            _frameCallback = callback;
             callback.Schedule();
         }
         catch (Exception ex)
@@ -146,12 +166,32 @@ public class MainActivity : AvaloniaMainActivity
         private readonly global::Android.Views.Choreographer _choreographer;
         private long _lastLogNanos;
 
+        private bool _running = true;
+
         public FrameCallback(global::Android.Views.Choreographer choreographer) => _choreographer = choreographer;
 
         public void Schedule() => _choreographer.PostFrameCallback(this);
 
+        public void Cancel()
+        {
+            _running = false;
+            try
+            {
+                _choreographer.RemoveFrameCallback(this);
+            }
+            catch
+            {
+                // Activity 已在销毁流程中，忽略。
+            }
+        }
+
         public void DoFrame(long frameTimeNanos)
         {
+            if (!_running)
+            {
+                return;
+            }
+
             StockLab.UI.Common.FrameMeter.ReportFrame(frameTimeNanos);
 
             if (_lastLogNanos == 0)
@@ -165,7 +205,10 @@ public class MainActivity : AvaloniaMainActivity
                 global::Android.Util.Log.Info("JaSeq",text);
             }
 
-            _choreographer.PostFrameCallback(this);
+            if (_running)
+            {
+                _choreographer.PostFrameCallback(this);
+            }
         }
     }
 
@@ -209,12 +252,14 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnResume();
 
-        // 从后台回到前台：如果监测被系统停掉了，重新拉起（交易时段才有意义）
+        // 从后台回到前台：先恢复因后台暂停的监测（保留用户「手动停止」的意图），再处理交易时段自动监测
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             try
             {
-                StockLab.UI.ViewModels.MainViewModel.Instance.Portfolio.StartMonitorIfConfigured();
+                var portfolio = StockLab.UI.ViewModels.MainViewModel.Instance.Portfolio;
+                portfolio.ResumeMonitorFromBackground();
+                portfolio.StartMonitorIfConfigured();
                 // Android 端启动 / 回到前台只自动检查一次 GitHub Releases（只检查，用户确认后才下载安装）。
                 _ = StockLab.UI.ViewModels.MainViewModel.Instance.Settings.AutoCheckForUpdatesAsync();
             }
@@ -223,6 +268,24 @@ public class MainActivity : AvaloniaMainActivity
                 // 恢复失败不影响前台展示
             }
         });
+    }
+
+    /// <inheritdoc />
+    protected override void OnPause()
+    {
+        // 进入后台立刻停止 600ms 轮询，避免不可见时继续耗电、耗流量。
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                StockLab.UI.ViewModels.MainViewModel.Instance.Portfolio.PauseMonitorForBackground();
+            }
+            catch
+            {
+                // 忽略
+            }
+        });
+        base.OnPause();
     }
 
     /// <summary>
