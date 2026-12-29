@@ -473,16 +473,21 @@
                     <!--  多标的对比  -->
                     <Border Classes="Card" IsVisible="{Binding HasCompare}">
                         <StackPanel Spacing="10">
-                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="4">
+                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
                                 <TextBlock Classes="CardTitle" VerticalAlignment="Center" Text="多标的对比" />
-                                <StackPanel Grid.Column="1"
-                                            VerticalAlignment="Center"
+                                <Button Grid.Column="1" Padding="10,3"
+                                        Classes="Ghost"
+                                        Command="{Binding ClearCompareCommand}"
+                                        Content="清空" />
+                                <!--  进度条 / 进度文案单独一行：360dp 下不会再把标题和清空按钮挤到重叠  -->
+                                <StackPanel Grid.Row="1" Grid.ColumnSpan="2"
                                             Orientation="Horizontal"
-                                            Spacing="8">
+                                            VerticalAlignment="Center"
+                                            Spacing="8"
+                                            IsVisible="{Binding IsCompareRunning}">
                                     <ProgressBar Width="110"
                                                  Height="4"
                                                  VerticalAlignment="Center"
-                                                 IsVisible="{Binding IsCompareRunning}"
                                                  Maximum="1"
                                                  Minimum="0"
                                                  Value="{Binding CompareProgress}" />
@@ -490,13 +495,9 @@
                                                FontSize="10.5"
                                                Foreground="{DynamicResource BrushTextMuted}"
                                                Text="{Binding CompareProgressText}" />
-                                    <Button Padding="10,3"
-                                            Classes="Ghost"
-                                            Command="{Binding ClearCompareCommand}"
-                                            Content="清空" />
                                 </StackPanel>
-                                <!--  摘要单独一行并换行：手机宽度下不再和标题 / 清空按钮抢同一行被裁  -->
-                                <TextBlock Grid.Row="1" Grid.ColumnSpan="2"
+                                <!--  摘要单独一行并换行  -->
+                                <TextBlock Grid.Row="2" Grid.ColumnSpan="2"
                                                FontSize="11"
                                                Foreground="{DynamicResource BrushTextMuted}"
                                                Text="{Binding CompareSummaryText}"
@@ -1034,10 +1035,10 @@
                     BorderThickness="1"
                     BoxShadow="0 8 24 0 #44000000"
                     ZIndex="21">
-                <StackPanel Orientation="Horizontal" Spacing="10">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                     <Border Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center"
                             Background="{DynamicResource BrushUp}" />
-                    <StackPanel Spacing="2" MaxWidth="440">
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                         <TextBlock FontSize="10.5" FontWeight="SemiBold"
                                    Foreground="{DynamicResource BrushUp}" Text="配置未保存" />
                         <TextBlock FontSize="12.5"
@@ -1045,12 +1046,12 @@
                                    Text="{Binding SettingsErrorText}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
-                    <Button VerticalAlignment="Center"
+                    <Button Grid.Column="2" VerticalAlignment="Center"
                             Classes="Ghost"
                             Padding="10,4"
                             Click="OnDismissSettingsErrorClick"
                             Content="知道了" />
-                </StackPanel>
+                </Grid>
             </Border>
 
             <!-- 全局提醒气泡 -->
@@ -1066,10 +1067,10 @@
                     BorderThickness="1"
                     BoxShadow="0 8 24 0 #44000000"
                     ZIndex="20">
-                <StackPanel Orientation="Horizontal" Spacing="10">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                     <Border Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center"
                             Background="{DynamicResource BrushWarn}" />
-                    <StackPanel Spacing="2">
+                    <StackPanel Grid.Column="1" Spacing="2">
                         <TextBlock FontSize="10.5" FontWeight="SemiBold"
                                    Foreground="{DynamicResource BrushWarn}" Text="提醒触发" />
                         <TextBlock FontSize="12.5"
@@ -1077,7 +1078,7 @@
                                    Text="{Binding Portfolio.ToastText}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
-                </StackPanel>
+                </Grid>
             </Border>
         </Grid>
     </lumina:LuminaShell>

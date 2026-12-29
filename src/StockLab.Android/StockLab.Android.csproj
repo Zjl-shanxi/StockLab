@@ -30,6 +30,12 @@
   <!-- 签名配置（由 keystore\keystore-secrets.txt 生成，不入库）；文件不存在时用调试签名 -->
   <Import Project="..\..\keystore\signing.props" Condition="Exists('..\..\keystore\signing.props')" />
 
+  <!-- 安全门禁：Release 必须带正式签名。否则 .NET Android 会静默用公开的 Android debug 密钥签名，
+       攻击者可用同一公开密钥伪造“升级包”，应用内签名校验与系统安装器都会放行。 -->
+  <Target Name="RequireReleaseSigning" BeforeTargets="Build" Condition="'$(Configuration)' == 'Release' AND '$(AndroidKeyStore)' != 'true'">
+    <Error Text="Release 构建未配置 Android 正式签名（需要 AndroidKeyStore=true 或 keystore/signing.props）。已阻止用公开 debug 密钥签名的发布包。" />
+  </Target>
+
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <!-- 关掉裁剪与 AOT：Release 默认会裁剪，反射/序列化代码被优化掉会导致启动即闪退 -->
     <!--  AOT：滚动时不再有 JIT 编译卡顿，高刷屏才跟得上  -->

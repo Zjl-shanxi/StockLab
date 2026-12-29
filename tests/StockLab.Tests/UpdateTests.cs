@@ -257,8 +257,9 @@ public class UpdateTests
         var hash = Convert.ToHexString(SHA256.HashData(apk)).ToLowerInvariant();
         const string prefix = "https://mirror.test/";
         var mirrorManifest = prefix + ManifestUrl;
-        var mirrorAsset = prefix + AssetUrl.Replace("/download/v1.0.1/StockLab-1.0.1-win-x64.zip", "/download/v1.0.1/StockLab-1.0.1-android.apk");
-        var officialAssetUrl = mirrorAsset.Substring(prefix.Length);
+        // 镜像清单中的资产地址仍必须指向 GitHub 官方域名；镜像只负责传输，不能把下载器指向任意主机。
+        const string officialAssetUrl = "https://github.com/Zjl-shanxi/StockLab/releases/download/v1.0.1/StockLab-1.0.1-android.apk";
+        var mirrorAsset = prefix + officialAssetUrl;
         var handler = new FakeHandler();
         handler.AddJson(mirrorManifest, ManifestJson("1.0.1", officialAssetUrl, apk.Length, hash, "android"));
         handler.AddBytes(mirrorAsset, apk);
@@ -285,6 +286,52 @@ public class UpdateTests
         Assert.Contains(mirrorManifest, handler.Requests);
         Assert.Contains(mirrorAsset, handler.Requests);
         Assert.False(handler.Requests.Contains(officialAssetUrl));
+    }
+
+    [Fact]
+    public async Task Check_WhenAssetHostIsNotTrusted_ShouldReject()
+    {
+        using var temp = new TempDirectory();
+        var (zip, hash) = CreatePackage();
+        var handler = new FakeHandler();
+        handler.AddJson(ManifestUrl, ManifestJson("1.0.1", "https://evil.test/StockLab-1.0.1-win-x64.zip", zip.Length, hash));
+        using var updater = CreateUpdater(temp, handler);
+
+        var check = await updater.CheckForUpdatesAsync();
+
+        Assert.False(check.Success);
+        Assert.Contains("域名", check.Message);
+        Assert.Empty(handler.Requests.Where(u => u.Contains("evil.test")));
+    }
+
+    [Fact]
+    public async Task Check_WhenAssetUrlIsPlainHttp_ShouldReject()
+    {
+        using var temp = new TempDirectory();
+        var (zip, hash) = CreatePackage();
+        var handler = new FakeHandler();
+        handler.AddJson(ManifestUrl, ManifestJson("1.0.1", "http://updates.test/StockLab-1.0.1-win-x64.zip", zip.Length, hash));
+        using var updater = CreateUpdater(temp, handler);
+
+        var check = await updater.CheckForUpdatesAsync();
+
+        Assert.False(check.Success);
+        Assert.Contains("HTTPS", check.Message);
+    }
+
+    [Fact]
+    public async Task Check_WhenAssetSizeExceedsLimit_ShouldReject()
+    {
+        using var temp = new TempDirectory();
+        var (zip, hash) = CreatePackage();
+        var handler = new FakeHandler();
+        handler.AddJson(ManifestUrl, ManifestJson("1.0.1", AssetUrl, 600L * 1024 * 1024, hash));
+        using var updater = CreateUpdater(temp, handler);
+
+        var check = await updater.CheckForUpdatesAsync();
+
+        Assert.False(check.Success);
+        Assert.Contains("上限", check.Message);
     }
 
     [Fact]

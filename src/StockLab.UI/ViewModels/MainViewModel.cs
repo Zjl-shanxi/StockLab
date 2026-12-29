@@ -140,6 +140,8 @@ public class MainViewModel : ViewModelBase
 
     private string _settingsHint = string.Empty;
 
+    private string? _settingsLoadError;
+
     private AppSettings? _pendingImportSettings;
     private string _pendingImportName = string.Empty;
 
@@ -212,7 +214,11 @@ public class MainViewModel : ViewModelBase
         Portfolio = new PortfolioViewModel(() => SelectedSource, RequestSave, () => SettingsDirectory, _market);
         Portfolio.HoldingsChanged += (_, _) => SyncWatchlistFromHoldings(dropLegacyDefaults: false);
         // 顶栏 / 持仓页切换主题或系统深浅色变化时，同步设置页的选中态与文案。
-        ThemeManager.ThemeChanged += (_, _) => Settings.NotifyThemeChanged();
+        ThemeManager.ThemeChanged += (_, _) =>
+        {
+            Settings.NotifyThemeChanged();
+            OnPropertyChanged(nameof(ThemeButtonText));
+        };
 
         AddSymbolCommand = new RelayCommand(_ => AddSymbol());
         RemoveSymbolCommand = new RelayCommand(parameter => RemoveSymbol(parameter as WatchlistItem));
@@ -820,24 +826,51 @@ public class MainViewModel : ViewModelBase
             return "导入失败：配置尚未初始化";
         }
 
+        // 先在内存应用成功，再写盘；任何一步失败都回滚到导入前的配置，不能“报导入失败但磁盘已变”。
+        var before = _settingsStore.Load();
         try
         {
-            if (!_settingsStore.Save(pending))
-            {
-                return "导入失败：写入配置失败：" + _settingsStore.LastError;
-            }
-
             ApplySettings(pending);
-            _pendingImportSettings = null;
-            _pendingImportName = string.Empty;
-            Settings.NotifyImportPendingChanged();
-            await Portfolio.RefreshAsync().ConfigureAwait(true);
-            return $"已导入：{name}（旧配置已备份为 settings.json.bak）";
         }
         catch (Exception ex)
         {
-            Common.AppLog.Error("应用导入配置失败（已保留备份）", ex);
-            return "导入失败：应用配置时出错：" + ex.Message;
+            Common.AppLog.Error("应用导入配置失败，已回滚当前配置", ex);
+            TryRollbackSettings(before);
+            _pendingImportSettings = null;
+            _pendingImportName = string.Empty;
+            Settings.NotifyImportPendingChanged();
+            return "导入失败：文件内容无法应用（" + ex.Message + "），当前配置未改动";
+        }
+
+        if (!_settingsStore.Save(pending))
+        {
+            var error = _settingsStore.LastError;
+            TryRollbackSettings(before);
+            _pendingImportSettings = null;
+            _pendingImportName = string.Empty;
+            Settings.NotifyImportPendingChanged();
+            return "导入失败：写入配置失败：" + error + "，已恢复原配置";
+        }
+
+        _pendingImportSettings = null;
+        _pendingImportName = string.Empty;
+        Settings.NotifyImportPendingChanged();
+        await Portfolio.RefreshAsync().ConfigureAwait(true);
+        return $"已导入：{name}（旧配置已备份为 settings.json.bak）";
+    }
+
+    private static double FiniteOr(double value, double fallback) =>
+        double.IsFinite(value) ? value : fallback;
+
+    private void TryRollbackSettings(AppSettings previous)
+    {
+        try
+        {
+            ApplySettings(previous);
+        }
+        catch (Exception rollbackError)
+        {
+            Common.AppLog.Error("回滚导入前配置失败", rollbackError);
         }
     }
 
@@ -857,10 +890,9 @@ public class MainViewModel : ViewModelBase
         error = string.Empty;
         try
         {
+            // 与源生成反序列化器保持同样严格：不允许注释 / 尾逗号，避免“预检通过、应用失败”。
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions
             {
-                AllowTrailingCommas = true,
-                CommentHandling = JsonCommentHandling.Skip,
                 MaxDepth = 64,
             });
             var root = document.RootElement;
@@ -902,7 +934,52 @@ public class MainViewModel : ViewModelBase
         settings.Trades.RemoveAll(x => x is null);
         settings.Alerts.RemoveAll(x => x is null);
         settings.Portfolio.Holdings.RemoveAll(x => x is null);
+        settings.Layout.RemoveAll(x => x is null);
+        settings.RealtimePriority.RemoveAll(x => x is null);
+        settings.DailyPriority.RemoveAll(x => x is null);
+        settings.Portfolio.VisibleColumns.RemoveAll(x => x is null);
         settings.ProviderId ??= string.Empty;
+
+        // 下面这些字段在应用阶段会被强转 decimal / 传给 Math.Clamp；NaN、无穷大或 1e300 会在应用配置时抛异常。
+        settings.Parameters ??= new BacktestRequest();
+        var parameters = settings.Parameters;
+        parameters.Symbol ??= "510500";
+        parameters.BenchmarkCode ??= IndexCatalog.DefaultCode;
+        parameters.BuyDeviation = FiniteOr(parameters.BuyDeviation, -4d);
+        parameters.SellDeviation = FiniteOr(parameters.SellDeviation, 5d);
+        parameters.InitialCapital = FiniteOr(parameters.InitialCapital, 100000d);
+        if (parameters.InitialCapital < 1000d || parameters.InitialCapital > 1_000_000_000_000d) parameters.InitialCapital = 100000d;
+        parameters.CommissionRate = FiniteOr(parameters.CommissionRate, 0.0005d);
+        parameters.MinCommission = FiniteOr(parameters.MinCommission, 5d);
+        parameters.StampDutyRate = FiniteOr(parameters.StampDutyRate, 0d);
+        parameters.PositionRatio = FiniteOr(parameters.PositionRatio, 1d);
+        parameters.MaPeriod = Math.Clamp(parameters.MaPeriod, 2, 250);
+        parameters.LotSize = Math.Clamp(parameters.LotSize, 1, 1000);
+        if (parameters.Start == default || parameters.Start.Year < 1990) parameters.Start = DateTime.Today.AddYears(-1);
+        if (parameters.End == default || parameters.End.Year > DateTime.Today.Year + 1) parameters.End = DateTime.Today;
+
+        settings.Portfolio.MaPeriod = Math.Clamp(settings.Portfolio.MaPeriod, 2, 250);
+        settings.Portfolio.BuyDeviation = Math.Clamp(FiniteOr(settings.Portfolio.BuyDeviation, -5d), -50d, -0.1d);
+        settings.Portfolio.SellDeviation = Math.Clamp(FiniteOr(settings.Portfolio.SellDeviation, 5d), 0.1d, 50d);
+        settings.Portfolio.RealtimeIntervalSeconds = settings.Portfolio.RealtimeIntervalSeconds <= 0
+            ? 1
+            : Math.Clamp(settings.Portfolio.RealtimeIntervalSeconds, 1, 60);
+        foreach (var h in settings.Portfolio.Holdings)
+        {
+            h.Symbol ??= string.Empty;
+            h.Name ??= string.Empty;
+            h.TodayBuyShares = FiniteOr(h.TodayBuyShares, 0d);
+            h.TodayBuyPrice = FiniteOr(h.TodayBuyPrice, 0d);
+            if (h.TodayBuyShares < 0) h.TodayBuyShares = 0d;
+            if (h.TodayBuyShares > h.Shares) h.TodayBuyShares = h.Shares;
+            if (h.TodayBuyPrice < 0) h.TodayBuyPrice = 0d;
+        }
+
+        foreach (var w in settings.Watchlist)
+        {
+            w.Symbol ??= string.Empty;
+            w.Name ??= string.Empty;
+        }
         settings.HotkeyToggleFloat = string.IsNullOrWhiteSpace(settings.HotkeyToggleFloat) ? "Ctrl+Alt+F" : settings.HotkeyToggleFloat;
         settings.Theme = settings.Theme is "system" or "dark" or "light" ? settings.Theme : ThemeManager.System;
 
@@ -1156,7 +1233,17 @@ public class MainViewModel : ViewModelBase
 
         if (outcome.Messages.Count > 0)
         {
-            NoticeText = string.Join("  ", outcome.Messages.Distinct());
+            // 逐笔失败信号可能多达几十条（如每次买入都因资金不足 1 手被跳过），全部铺在结果头部会把手机页面撑到几屏。
+            // 只展示前几条，其余折叠为条数提示；完整明细仍保留在日志 / 终端。
+            var notices = outcome.Messages
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .Distinct()
+                .ToList();
+            const int maxNotices = 5;
+            NoticeText = notices.Count == 0
+                ? string.Empty
+                : string.Join("  ", notices.Take(maxNotices))
+                  + (notices.Count > maxNotices ? $"  …共 {notices.Count} 条提示，其余已省略" : string.Empty);
             HasNotice = true;
         }
         else
@@ -1524,7 +1611,18 @@ public class MainViewModel : ViewModelBase
     {
         SettingsDirectory = settingsDirectory;
         _settingsStore = new SettingsStore(settingsDirectory, mirrorDirectory);
-        ApplySettings(_settingsStore.Load());
+        var loaded = _settingsStore.Load();
+        try
+        {
+            ApplySettings(loaded);
+        }
+        catch (Exception ex)
+        {
+            // 配置能反序列化但应用时异常（极少见的手工编辑 / 旧版坏数据）：不能让应用起不来。
+            Common.AppLog.Error("应用配置失败，已回退默认配置", ex);
+            _settingsLoadError = "原配置无法应用，已回退默认配置：" + ex.Message;
+            ApplySettings(AppSettings.CreateDefault());
+        }
 
         var notes = new List<string>();
         if (!string.IsNullOrWhiteSpace(locationNote))
@@ -1535,6 +1633,11 @@ public class MainViewModel : ViewModelBase
         if (_settingsStore.LoadedFromBackup)
         {
             notes.Add("本次使用备份配置（settings.json.bak）");
+        }
+
+        if (!string.IsNullOrWhiteSpace(_settingsLoadError))
+        {
+            notes.Add(_settingsLoadError!);
         }
 
         SettingsHint = _settingsStore.IsPersistent
@@ -1593,10 +1696,9 @@ public class MainViewModel : ViewModelBase
             Watchlist.Add(item);
         }
 
-        if (settings.Parameters is { } parameters)
-        {
-            ApplyParameters(parameters);
-        }
+        // 导入/载入的配置里 parameters 为 null 时要恢复默认参数，providerId 为空要恢复「自动」，
+        // 否则“覆盖全部配置”会悄悄保留当前页面的旧参数 / 旧数据平台。
+        ApplyParameters(settings.Parameters ?? new BacktestRequest());
 
         if (!string.IsNullOrWhiteSpace(settings.ProviderId))
         {
@@ -1605,6 +1707,14 @@ public class MainViewModel : ViewModelBase
             if (option is not null)
             {
                 SelectedSource = option;
+            }
+        }
+        else
+        {
+            var auto = SourceOptions.FirstOrDefault(x => x.ProviderId is null);
+            if (auto is not null)
+            {
+                SelectedSource = auto;
             }
         }
 
@@ -1686,6 +1796,16 @@ public class MainViewModel : ViewModelBase
     private void ApplyParameters(BacktestRequest parameters)
     {
         parameters.Normalize();
+
+        // Normalize 对 NaN / 无穷大不生效，强转 decimal 前必须换成安全默认值。
+        parameters.BuyDeviation = FiniteOr(parameters.BuyDeviation, -4d);
+        parameters.SellDeviation = FiniteOr(parameters.SellDeviation, 5d);
+        parameters.InitialCapital = FiniteOr(parameters.InitialCapital, 100000d);
+        if (parameters.InitialCapital < 1000d || parameters.InitialCapital > 1_000_000_000_000d) parameters.InitialCapital = 100000d;
+        parameters.CommissionRate = FiniteOr(parameters.CommissionRate, 0.0005d);
+        parameters.MinCommission = FiniteOr(parameters.MinCommission, 5d);
+        parameters.StampDutyRate = FiniteOr(parameters.StampDutyRate, 0d);
+        parameters.PositionRatio = FiniteOr(parameters.PositionRatio, 1d);
 
         if (!string.IsNullOrWhiteSpace(parameters.Symbol))
         {

@@ -48,8 +48,21 @@ public sealed class WatchlistItem : ViewModelBase
         set => SetProperty(ref _isSelected, value);
     }
 
+    private bool _isFromHolding;
+
     /// <summary>是否由持仓派生（持仓里已录入成本 / 数量的标的）。</summary>
-    public bool IsFromHolding { get; set; }
+    public bool IsFromHolding
+    {
+        get => _isFromHolding;
+        set
+        {
+            if (SetProperty(ref _isFromHolding, value))
+            {
+                // 自选加入持仓后，✕ 应隐藏、角标应从「自选」变「持仓」。
+                OnPropertyChanged(nameof(SourceBadge));
+            }
+        }
+    }
 
     /// <summary>列表右侧的角标文字：持仓 / 自选。</summary>
     public string SourceBadge => IsFromHolding ? "持仓" : "自选";

@@ -54,9 +54,10 @@ public static class ThemeManager
         ["TextControlForeground"] = ("#FAFAFA", "#09090B"),
         ["TextControlForegroundPointerOver"] = ("#FAFAFA", "#09090B"),
         ["TextControlForegroundFocused"] = ("#FFFFFF", "#09090B"),
-        ["TextControlPlaceholderForeground"] = ("#71717A", "#A1A1AA"),
-        ["TextControlPlaceholderForegroundPointerOver"] = ("#8F8F98", "#8D8D98"),
-        ["TextControlPlaceholderForegroundFocused"] = ("#8F8F98", "#8D8D98"),
+        // 浅色输入框占位符也需 ≥4.5:1（旧 #A1A1AA 白底只有 2.56:1）。
+        ["TextControlPlaceholderForeground"] = ("#71717A", "#71717A"),
+        ["TextControlPlaceholderForegroundPointerOver"] = ("#8F8F98", "#52525B"),
+        ["TextControlPlaceholderForegroundFocused"] = ("#8F8F98", "#52525B"),
         ["ComboBoxBackground"] = ("#0D0E11", "#FFFFFF"),
         ["ComboBoxBackgroundPointerOver"] = ("#15171C", "#F3F4F6"),
         ["ComboBoxBackgroundPressed"] = ("#191B21", "#E5E7EB"),
@@ -139,7 +140,7 @@ public static class ThemeManager
 
     public static void Apply(string? theme)
     {
-        _mode = theme switch
+        _mode = (theme ?? string.Empty).Trim().ToLowerInvariant() switch
         {
             Light => Light,
             Dark => Dark,

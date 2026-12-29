@@ -24,10 +24,8 @@ public sealed class EastmoneySectorSource
     private static readonly string[] Hosts =
     {
         "https://push2.eastmoney.com",
-        "http://push2.eastmoney.com",
         "https://push2delay.eastmoney.com",
-
-        "http://7.push2.eastmoney.com",
+        "https://7.push2.eastmoney.com",
     };
 
     private static readonly HttpClient Http = CreateClient();

@@ -39,11 +39,20 @@ public class ChartView : Control
     private static readonly Typeface LabelTypeface =
         new(Common.UiFont.Family);
 
-    private static readonly IBrush AxisBrush = new SolidColorBrush(Color.Parse("#7D8AA0"));
+    private static readonly IBrush AxisBrushDark = new SolidColorBrush(Color.Parse("#7D8AA0"));
+
+    private static readonly IBrush AxisBrushLight = new SolidColorBrush(Color.Parse("#52525B"));
+
+    // 浅色主题下坐标轴 / 图例底色跟随主题，避免深灰字压在深色图例底板上（对比度 1.1:1）。
+    private static IBrush AxisBrush => Palette.IsDark ? AxisBrushDark : AxisBrushLight;
 
     private static readonly IBrush LegendTextBrush = Palette.Secondary;
 
-    private static readonly IBrush LegendPanelBrush = new SolidColorBrush(Color.Parse("#0F1622"), 0.85);
+    private static readonly IBrush LegendPanelBrushDark = new SolidColorBrush(Color.Parse("#0F1622"), 0.85);
+
+    private static readonly IBrush LegendPanelBrushLight = new SolidColorBrush(Color.Parse("#FFFFFF"), 0.92);
+
+    private static IBrush LegendPanelBrush => Palette.IsDark ? LegendPanelBrushDark : LegendPanelBrushLight;
 
     private static readonly IBrush LegendMutedBrush = Palette.Muted;
 

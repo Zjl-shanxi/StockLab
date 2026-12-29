@@ -34,6 +34,9 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
 
     private const long MaxExtractedBytes = 2L * 1024 * 1024 * 1024;
 
+    /// <summary>单个安装包允许的最大字节数（防止被篡改的清单声明超大文件耗尽缓存/磁盘）。</summary>
+    private const long MaxAssetBytes = 512L * 1024 * 1024;
+
     private const int MaxArchiveEntries = 5000;
 
     private static readonly Regex TagPattern = new(@"^v[0-9]+\.[0-9]+\.[0-9]+$", RegexOptions.CultureInvariant);
@@ -744,7 +747,7 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
     private string ResolveAssetDownloadUrl(string officialUrl) =>
         _assetUrlPrefix.Length == 0 ? officialUrl : _assetUrlPrefix + officialUrl;
 
-    private static bool ValidateAsset(ReleaseAsset asset, string expectedSuffix, out string downloadUrl, out string error)
+    private bool ValidateAsset(ReleaseAsset asset, string expectedSuffix, out string downloadUrl, out string error)
     {
         downloadUrl = string.Empty;
         error = string.Empty;
@@ -752,6 +755,12 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
         if (asset.Size <= 0)
         {
             error = "发布清单的安装包大小不合法。";
+            return false;
+        }
+
+        if (asset.Size > MaxAssetBytes)
+        {
+            error = "发布清单的安装包大小超出允许上限。";
             return false;
         }
 
@@ -774,6 +783,24 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
         {
             error = "发布清单的安装包下载地址不合法。";
+            return false;
+        }
+
+        // 第三方镜像可以伪造整份清单（包括自洽的 SHA-256），所以不能让清单把下载器指向任意主机：
+        // 资产只允许在 GitHub 官方域名或清单自身来源主机上下载；明文 HTTP 仅允许与（调试用）HTTP 清单同主机。
+        var sameAsManifest = string.Equals(uri.Host, _manifestUri.Host, StringComparison.OrdinalIgnoreCase);
+        var officialGithub = string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase);
+        if (!sameAsManifest && !officialGithub)
+        {
+            error = "发布清单的安装包下载地址不在受信任的下载域名内。";
+            return false;
+        }
+
+        var needsHttp = string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
+        var debugFeed = sameAsManifest && string.Equals(_manifestUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
+        if (needsHttp && !debugFeed)
+        {
+            error = "发布清单的安装包下载地址必须使用 HTTPS。";
             return false;
         }
 

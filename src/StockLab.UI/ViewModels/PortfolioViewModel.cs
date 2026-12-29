@@ -745,7 +745,7 @@ public class PortfolioViewModel : ViewModelBase
         private set => SetProperty(ref _hasRows, value);
     }
 
-    public string EmptyHint => "还没有持仓数据。在左侧填写代码、成本、数量后点「保存持仓」，再点「刷新行情」。";
+    public string EmptyHint => "还没有持仓数据。点右下角「＋」（桌面在左侧面板）填写代码、成本、数量，点「保存持仓」后刷新行情。";
 
     // ==================== 生命周期 ====================
 
@@ -911,6 +911,9 @@ public class PortfolioViewModel : ViewModelBase
         IntervalSeconds = settings.RealtimeIntervalSeconds > 0 ? settings.RealtimeIntervalSeconds : 1;
         _suppressSave = false;
         _autoMonitor = settings.RealtimeEnabled;
+        _monitorWanted = _autoMonitor;
+        _monitorStoppedByUser = false;
+        _monitorPausedForBackground = false;
 
         var visible = settings.VisibleColumns is { Count: > 0 } ? settings.VisibleColumns : DefaultColumns.ToList();
 
@@ -948,6 +951,11 @@ public class PortfolioViewModel : ViewModelBase
     private void ShowEmptyPortfolioState(bool setStatus = true)
     {
         _snapshot = null;
+        // 删除最后一只 / 导入空配置：清掉日线缓存并重建标的列表，否则 600ms 轮询会继续用旧标的回写界面。
+        _series.Clear();
+        RebuildSymbols();
+        _refreshGeneration++;
+        _refreshPending = false;
         Rows.Clear();
         _rowCache.Clear();
         _rowLayoutKey = string.Empty;
@@ -982,7 +990,7 @@ public class PortfolioViewModel : ViewModelBase
         OnPropertyChanged(nameof(EquityReturnText), nameof(EquityBenchmarkText), nameof(EquityDrawdownText), nameof(EquityWinRateText));
         if (setStatus)
         {
-            StatusText = "还没有持仓，请先在左侧添加";
+            StatusText = "还没有持仓，点「＋」或「☰ 面板」添加第一只";
             StatusBrush = Palette.Warn;
         }
     }
@@ -1021,7 +1029,8 @@ public class PortfolioViewModel : ViewModelBase
             BuyDeviation = options.BuyDeviation,
             SellDeviation = options.SellDeviation,
             VisibleColumns = Columns.Where(c => c.IsVisible).Select(c => c.Key).ToList(),
-            RealtimeEnabled = IsMonitoring,
+            // 保存的是「监测意图」而非瞬时状态：后台暂停 / 交易时段自动启动的保存不能把上次开启的监测写没。
+            RealtimeEnabled = _monitorWanted && !_monitorStoppedByUser,
             RealtimeIntervalSeconds = IntervalSeconds,
             Holdings = _holdings
                 .Select(h => new HoldingEntry { Symbol = h.Symbol, Name = h.Name, Cost = h.Cost, Shares = h.Shares, TodayBuyShares = h.TodayBuyShares, TodayBuyPrice = h.TodayBuyPrice })
@@ -1148,6 +1157,8 @@ public class PortfolioViewModel : ViewModelBase
     /// <summary>拉取行情并重算整个组合。</summary>
     public async Task RefreshAsync()
     {
+        // 每次调用都代表一份更新后的持仓视图；在途的旧请求返回后不得再覆盖界面。
+        var refreshGeneration = ++_refreshGeneration;
         EnsureBarCache();
         UpdateBarCacheText();
 
@@ -1177,6 +1188,11 @@ public class PortfolioViewModel : ViewModelBase
             var result = await _service
                 .BuildDetailedAsync(holdingsSnapshot, BuildOptions(), source.Mode, source.ProviderId)
                 .ConfigureAwait(true);
+
+            if (refreshGeneration != _refreshGeneration)
+            {
+                return;
+            }
 
             stopwatch.Stop();
 
@@ -1208,6 +1224,9 @@ public class PortfolioViewModel : ViewModelBase
     }
 
     private bool _refreshPending;
+
+    /// <summary>刷新代号：删空持仓 / 新刷新开始时递增，让在途的旧快照结果失效。</summary>
+    private int _refreshGeneration;
 
     private void ApplySnapshot(PortfolioSnapshot snapshot, TimeSpan elapsed)
     {
@@ -3146,6 +3165,8 @@ public class PortfolioViewModel : ViewModelBase
         if (IsMonitoring)
         {
             _monitorStoppedByUser = true;
+            _monitorWanted = false;
+            _monitorPausedForBackground = false;
             StopMonitor();
         }
         else
@@ -3160,9 +3181,15 @@ public class PortfolioViewModel : ViewModelBase
 
     private bool _monitorPausedForBackground;
 
+    /// <summary>监测意图：为 true 表示监管理应在前台自动运行（后台暂停期间保持 true）。</summary>
+    private bool _monitorWanted;
+
+    private bool _appInBackground;
+
     /// <summary>Android 进入后台：暂停 600ms 轮询但记住「用户原本在监测」，不改变用户意图。</summary>
     public void PauseMonitorForBackground()
     {
+        _appInBackground = true;
         if (!IsMonitoring)
         {
             return;
@@ -3177,19 +3204,23 @@ public class PortfolioViewModel : ViewModelBase
     /// <summary>Android 回到前台：只恢复因后台而暂停的监测；用户手动停止的不会被偷偷重启。</summary>
     public void ResumeMonitorFromBackground()
     {
-        if (!_monitorPausedForBackground)
+        _appInBackground = false;
+        if (_monitorStoppedByUser || (!_monitorPausedForBackground && !_monitorWanted))
         {
+            _monitorPausedForBackground = false;
             return;
         }
 
         _monitorPausedForBackground = false;
-        if (_monitorStoppedByUser)
-        {
-            return;
-        }
 
         RebuildSymbols();
         if (_symbols.Count == 0)
+        {
+            QuoteStatusText = "已回到前台；当前没有可监测的标的";
+            return;
+        }
+
+        if (IsMonitoring)
         {
             return;
         }
@@ -3217,6 +3248,9 @@ public class PortfolioViewModel : ViewModelBase
             return;
         }
 
+        // 先记下用户意图：若随后因网络较慢切到后台，回前台时 Resume 仍能恢复这次启动。
+        _monitorWanted = true;
+
         if (_series.Count == 0 && _holdings.Count > 0)
         {
             _ = StartMonitorAfterRefreshAsync();
@@ -3234,6 +3268,12 @@ public class PortfolioViewModel : ViewModelBase
 
     private void BeginTimer()
     {
+        // 后台中 / 用户已手动停止：任何在途的启动（await 之后）都不能重新打开 600ms 轮询。
+        if (_appInBackground || _monitorStoppedByUser)
+        {
+            return;
+        }
+
         RebuildSymbols();
         if (_symbols.Count == 0)
         {
@@ -3243,10 +3283,13 @@ public class PortfolioViewModel : ViewModelBase
         }
 
         IsMonitoring = true;
+        _monitorWanted = true;
         SessionText = TradingSession.Describe(DateTime.Now);
         QuoteStatusText = "正在获取实时价…";
         _monitorTimer.Interval = TickInterval(_intervalSeconds);
         _monitorTimer.Start();
+        // 立即持久化「监测开启」意图，避免只改间隔 / 切后台时把 RealtimeEnabled 写成 false。
+        _requestSave();
         _ = RefreshQuoteAsync();
     }
 
@@ -3273,7 +3316,10 @@ public class PortfolioViewModel : ViewModelBase
     {
         _monitorTimer.Stop();
         IsMonitoring = false;
+        _monitorWanted = false;
         QuoteStatusText = "已停止监测（显示收盘价）";
+        // 立即落盘「用户已停止」，否则马上杀掉应用再打开会在交易时段被自动恢复监测。
+        _requestSave();
         _ = RefreshAsync();
     }
 
@@ -3313,6 +3359,14 @@ public class PortfolioViewModel : ViewModelBase
 
         _autoMonitor = false;
 
+        // 等待日线 / 实时价期间，用户可能已手动停止或切到后台：此时不能再按旧意图启动。
+        if (_monitorStoppedByUser || _appInBackground)
+        {
+            return;
+        }
+
+        _monitorWanted = true;
+
         // 交易时段：越快越好，直接压到 1 秒
         if (trading && _intervalSeconds > 1)
         {
@@ -3330,7 +3384,7 @@ public class PortfolioViewModel : ViewModelBase
     public void StartMonitorIfConfigured()
     {
         // 用户手动点了「停止监测」后，从后台回来（或切换页面）不能再自动拉起。
-        if (_monitorStoppedByUser || _monitorPausedForBackground)
+        if (_monitorStoppedByUser || _monitorPausedForBackground || _appInBackground)
         {
             return;
         }
@@ -3637,12 +3691,18 @@ public class PortfolioViewModel : ViewModelBase
         _detailSymbol = info.TencentId;
         _lastDetailQuote = null;
         _detailSeries = null;
-        _ = RefreshDetailExtrasAsync(info, requestId);
         var holding = _holdings.FirstOrDefault(h =>
             string.Equals(h.Symbol, info.TencentId, StringComparison.OrdinalIgnoreCase));
 
         DetailTitle = $"{(!string.IsNullOrWhiteSpace(holding?.Name) ? holding!.Name : info.Code)}  {info.Code}";
         DetailStatusText = "正在加载 K 线…";
+
+        // 先更新标题并让上一只标的的资讯请求立即失效，再启动盘口/资讯加载；
+        // 否则 B 的 extras 可能在标题仍是 A 时同步跑完，把 A 的关键词资讯挂到 B 的标题下。
+        _newsRequestId++;
+        NewsList.Clear();
+        NewsStatus = "正在加载 " + info.Code + " 的相关文章…";
+        _ = RefreshDetailExtrasAsync(info, requestId);
 
         if (!_series.TryGetValue(info.TencentId, out var series))
         {
@@ -3859,7 +3919,7 @@ public class PortfolioViewModel : ViewModelBase
             if (holdingsForCurve.Count == 0)
             {
                 EquityPoints = Array.Empty<NavPoint>();
-                EquitySummaryText = "还没有持仓：先在上方「记持仓」添加一只股票，就能看到净值曲线。";
+                EquitySummaryText = "还没有持仓：先添加一只股票（手机点「＋」），就能看到净值曲线。";
                 return;
             }
 
@@ -3882,14 +3942,9 @@ public class PortfolioViewModel : ViewModelBase
             effectiveTrades = synthetic;
         }
 
-        if (!force && DateTime.Now - _equityLoadedAt < TimeSpan.FromMinutes(5) && HasEquity)
-        {
-            return;
-        }
-
         // 5 分钟缓存只对同一组合有效：持仓/成交变化后立即重算，否则增删改后曲线、区间收益、最大回撤会过期。
         var fingerprint = string.Join("|",
-            effectiveTrades.Select(t => $"{t.Symbol}:{t.Side}:{t.Price:R}:{t.Shares:R}:{t.Date:yyyyMMdd}")
+            effectiveTrades.Select(t => $"{t.Symbol}:{t.Side}:{t.Price:R}:{t.Shares:R}:{t.Fee:R}:{t.Date:yyyyMMdd}")
                 .OrderBy(s => s, StringComparer.Ordinal));
         if (!force && string.Equals(fingerprint, _equityFingerprint, StringComparison.Ordinal)
             && DateTime.Now - _equityLoadedAt < TimeSpan.FromMinutes(5) && HasEquity)
@@ -4588,6 +4643,20 @@ public class PortfolioViewModel : ViewModelBase
             return;
         }
 
+        if (todayShares < 0 || todayShares > shares)
+        {
+            StatusText = "今日买入股数需在 0 到持仓数量之间";
+            StatusBrush = Palette.Up;
+            return;
+        }
+
+        if (todayShares > 0 && todayPrice <= 0)
+        {
+            StatusText = "填写了今日买入股数时，今日买入价必须大于 0";
+            StatusBrush = Palette.Up;
+            return;
+        }
+
         var existing = _holdings.FirstOrDefault(h =>
             string.Equals(h.Symbol, info.TencentId, StringComparison.OrdinalIgnoreCase));
 
@@ -4623,14 +4692,12 @@ public class PortfolioViewModel : ViewModelBase
 
     private void RemoveHolding()
     {
-        if (_pendingRemoveSymbol is not null)
-        {
-            return;
-        }
+        // 重新点击「删除」时以编辑区当前标的为准：先取消上一次待确认，避免确认面板仍指向旧标的。
+        ClearPendingRemoveHolding();
 
         if (!SymbolParser.TryParse(EditSymbol, out var info, out _))
         {
-            StatusText = "请先在左侧填入要删除的代码";
+            StatusText = "请先填写要删除的标的代码";
             StatusBrush = Palette.Warn;
             return;
         }
@@ -4723,15 +4790,18 @@ public class PortfolioViewModel : ViewModelBase
     /// <summary>点击表格行时把该标的载入编辑区。</summary>
     public void LoadForEdit(HoldingRow row)
     {
+        // 换行编辑后，上一条「确认删除」的面板必须关闭，否则按钮会删掉旧标的。
+        ClearPendingRemoveHolding();
         EditSymbol = row.Symbol;
-        EditCost = (decimal)row.Cost;
-        EditShares = (decimal)row.Shares;
+        // 配置里若混入超大 / NaN / Infinity 数值，直接强转 decimal 会抛 OverflowException 让整页操作失败。
+        EditCost = ToEditorDecimal(row.Cost);
+        EditShares = ToEditorDecimal(row.Shares);
 
 
         var input = _holdings.FirstOrDefault(h =>
             string.Equals(h.Symbol, row.Symbol, StringComparison.OrdinalIgnoreCase));
-        EditTodayBuyShares = (decimal)(input?.TodayBuyShares ?? 0d);
-        EditTodayBuyPrice = (decimal)(input?.TodayBuyPrice ?? 0d);
+        EditTodayBuyShares = ToEditorDecimal(input?.TodayBuyShares ?? 0d);
+        EditTodayBuyPrice = ToEditorDecimal(input?.TodayBuyPrice ?? 0d);
         foreach (var item in Rows)
         {
             item.IsSelected = ReferenceEquals(item, row);
@@ -4739,6 +4809,26 @@ public class PortfolioViewModel : ViewModelBase
         }
 
         _ = LoadDetailAsync(row.Symbol);
+    }
+
+    private static decimal ToEditorDecimal(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value))
+        {
+            return 0m;
+        }
+
+        if (value >= (double)decimal.MaxValue)
+        {
+            return decimal.MaxValue;
+        }
+
+        if (value <= (double)decimal.MinValue)
+        {
+            return decimal.MinValue;
+        }
+
+        return (decimal)value;
     }
 
     private void UpdateEditHint()
