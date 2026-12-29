@@ -1,5 +1,6 @@
 using Android.Content;
 using Android.Content.PM;
+using System.Security.Cryptography;
 using StockLab.Core.Updates;
 using StockLab.UI.Common;
 
@@ -18,9 +19,9 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
     private const string ApkMimeType = "application/vnd.android.package-archive";
 
     /// <summary>
-    /// 官方 GitHub 不可达时的 Android 下载回退（2026-12 实测可用）。它们是第三方免费代理，
-    /// 只用于 APK 下载与清单回退；系统安装器仍会校验 APK 必须由与已安装版本相同的 keystore 签名。
-    /// 官方源优先，只有它失败才尝试，PC 更新器不启用此回退。
+    /// 官方 GitHub 不可达时的 Android 回退（2026-12 实测可用）。它们是第三方免费代理，
+    /// 只作为通道；无论清单来自哪里，交给安装器前都必须在本地校验 APK 的包名、签名与 versionCode，
+    /// 因为攻击者控制的代理可以编造整份 latest.json（含自洽的 SHA-256）。PC 更新器不启用此回退。
     /// </summary>
     private static readonly string[] MirrorUrlPrefixes =
     {
@@ -49,6 +50,7 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
 
         var currentVersion = ReadCurrentVersion(_context);
         Uri? manifestUri = null;
+#if DEBUG
         var overrideUrl = Environment.GetEnvironmentVariable(GitHubReleasesUpdater.ManifestUrlEnvironmentVariable);
         if (!string.IsNullOrWhiteSpace(overrideUrl) &&
             Uri.TryCreate(overrideUrl.Trim(), UriKind.Absolute, out var parsed))
@@ -56,7 +58,6 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
             manifestUri = parsed;
         }
 
-#if DEBUG
         // 仅 Debug 构建：可用 adb run-as 写 cache/stocklab-debug-update-url.txt 指向本地测试 feed，
         // 避免模拟器访问 GitHub CDN 太慢时无法验证下载 / 校验 / 系统安装器链路。Release 不包含此入口。
         try
@@ -93,6 +94,7 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
         _activeReleaseClient = _primaryReleaseClient;
 
         // 调试 / 自定义清单只使用给定地址（避免本地验证误走代理）；正式流程才会加官方代理回退。
+        // 注意：回退客户端也仅用于下载（不用于信任其清单？见下），修复红队 #1：
         if (manifestUri is null)
         {
             var officialManifest = new Uri(
@@ -118,7 +120,7 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
 
     public string CardHint => "从 GitHub Releases 检查新版本。下载 APK 并校验 SHA-256 后打开系统安装器；按提示确认安装，配置与持仓保留。";
 
-    public string CardFootnote => "Android 需要您在系统安装器中确认安装（不能静默覆盖）。直连 GitHub 失败时会自动尝试公开下载镜像；也可开启系统代理 / VPN 后重试，或点「打开发布页」手动下载 android.apk。";
+    public string CardFootnote => "Android 需要您在系统安装器中确认安装（不能静默覆盖）。直连 GitHub 失败时会自动尝试公开下载镜像，并在安装前校验 APK 的包名、签名与版本号；也可开启系统代理 / VPN 后重试，或点「打开发布页」手动下载 android.apk。";
 
     public async Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken cancellationToken = default)
     {
@@ -174,8 +176,29 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
                 }
             }
 
-            return await _activeReleaseClient.DownloadUpdateFileAsync(update, destination, progress, cancellationToken)
-                .ConfigureAwait(false);
+            // 清单可能来自官方或某个镜像；下载失败时依次尝试 active → 其它镜像 / 官方，
+            // 每个候选最终都要通过 SHA-256 与 APK 包名 / 签名 / versionCode 校验。
+            var order = new List<GitHubReleasesUpdater> { _activeReleaseClient };
+            order.AddRange(_releaseClients.Where(c => !ReferenceEquals(c, _activeReleaseClient)));
+            UpdatePreparationResult? lastFailure = null;
+            foreach (var client in order)
+            {
+                var attempt = await client.DownloadUpdateFileAsync(update, destination, progress, cancellationToken)
+                    .ConfigureAwait(false);
+                if (attempt.Success && attempt.Prepared is not null)
+                {
+                    return attempt;
+                }
+
+                lastFailure = attempt;
+                AppLog.Info("Android 更新下载源失败，将尝试下一个可用源：" + attempt.Message);
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return PreparationFailed("已取消更新。");
+                }
+            }
+
+            return lastFailure ?? PreparationFailed("下载 Android 更新失败：没有可用下载源。");
         }
         catch (Exception ex)
         {
@@ -200,6 +223,12 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
 
         try
         {
+            if (!VerifyApkPackage(prepared, out var verifyError))
+            {
+                TryDeleteApk(prepared.PackagePath);
+                return Task.FromResult(LaunchFailed(verifyError));
+            }
+
             var javaFile = new Java.IO.File(prepared.PackagePath);
             var authority = _context.PackageName + FileProviderAuthoritySuffix;
             var uri = AndroidX.Core.Content.FileProvider.GetUriForFile(_context, authority, javaFile);
@@ -226,11 +255,8 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
     public bool TryOpenReleasesPage(UpdateInfo? update, out string error)
     {
         error = string.Empty;
-        var url = update?.Manifest.ReleaseUrl;
-        if (string.IsNullOrWhiteSpace(url))
-        {
-            url = _primaryReleaseClient.ReleasesPageUrl;
-        }
+        // 不采用代理返回清单中的 releaseUrl（可能被用来钓鱼）；始终打开固定官方 Releases 页。
+        var url = _primaryReleaseClient.ReleasesPageUrl;
 
         try
         {
@@ -315,6 +341,102 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
         catch
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// 红队加固：第三方代理可返回自洽但伪造的 latest.json + APK，SHA-256 只防传输损坏，不能证明来源。
+    /// 交给系统安装器前从 APK 自身读取 packageName / versionCode / 签名证书，必须与已安装的 StockLab 相同。
+    /// </summary>
+    private bool VerifyApkPackage(PreparedUpdate prepared, out string error)
+    {
+        error = string.Empty;
+        try
+        {
+            var pm = _context.PackageManager;
+            if (pm is null || string.IsNullOrWhiteSpace(prepared.PackagePath))
+            {
+                error = "无法读取更新包：系统 PackageManager 不可用。";
+                return false;
+            }
+
+            var archive = pm.GetPackageArchiveInfo(prepared.PackagePath, PackageInfoFlags.SigningCertificates);
+            if (archive is null || string.IsNullOrWhiteSpace(archive.PackageName))
+            {
+                error = "更新文件不是有效的 Android 安装包，已拒绝安装。";
+                return false;
+            }
+
+            var installed = pm.GetPackageInfo(_context.PackageName ?? string.Empty, PackageInfoFlags.SigningCertificates);
+            if (installed is null)
+            {
+                error = "无法读取当前已安装版本，已拒绝安装更新。";
+                return false;
+            }
+
+            if (!string.Equals(archive.PackageName, _context.PackageName, StringComparison.Ordinal))
+            {
+                error = $"更新包的应用身份（{archive.PackageName}）与当前应用不一致，已拒绝安装。";
+                return false;
+            }
+
+            if (archive.LongVersionCode <= installed.LongVersionCode)
+            {
+                error = $"更新包版本号（{archive.LongVersionCode}）未高于当前版本（{installed.LongVersionCode}），已拒绝安装。";
+                return false;
+            }
+
+            var archiveCerts = SignerDigests(archive);
+            var installedCerts = SignerDigests(installed);
+            if (archiveCerts.Count == 0 || installedCerts.Count == 0 ||
+                !archiveCerts.SetEquals(installedCerts))
+            {
+                error = "更新包签名证书与当前应用不一致，已拒绝安装（可能是下载源被篡改）。";
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = "校验更新包失败，已拒绝安装：" + ex.Message;
+            return false;
+        }
+    }
+
+    private static HashSet<string> SignerDigests(PackageInfo package)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        var signers = package.SigningInfo?.GetApkContentsSigners();
+        if (signers is null)
+        {
+            return result;
+        }
+
+        foreach (var signer in signers)
+        {
+            var bytes = signer?.ToByteArray();
+            if (bytes is { Length: > 0 })
+            {
+                result.Add(Convert.ToHexString(SHA256.HashData(bytes)));
+            }
+        }
+
+        return result;
+    }
+
+    private static void TryDeleteApk(string? path)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // 清理失败不影响拒绝安装。
         }
     }
 

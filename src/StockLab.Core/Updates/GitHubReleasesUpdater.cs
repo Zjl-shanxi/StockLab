@@ -176,11 +176,13 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
         var updatesRoot = Path.Combine(parent, ".stocklab-updates");
 
         Uri? manifestUri = null;
+#if DEBUG
         var overrideUrl = Environment.GetEnvironmentVariable(ManifestUrlEnvironmentVariable);
         if (!string.IsNullOrWhiteSpace(overrideUrl) && Uri.TryCreate(overrideUrl.Trim(), UriKind.Absolute, out var parsed))
         {
             manifestUri = parsed;
         }
+#endif
 
         return new GitHubReleasesUpdater(version, installRoot, updatesRoot, executableName, manifestUri: manifestUri);
     }

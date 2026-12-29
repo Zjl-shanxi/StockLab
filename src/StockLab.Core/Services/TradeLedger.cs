@@ -26,7 +26,6 @@ public static class TradeLedger
         var ordered = entries
             .Where(e => e.Shares > 0 && e.Price > 0)
             .OrderBy(e => e.Date)
-            .ThenBy(e => e.Id, StringComparer.Ordinal)
             .ToList();
 
         var positions = new Dictionary<string, TradePosition>(StringComparer.OrdinalIgnoreCase);

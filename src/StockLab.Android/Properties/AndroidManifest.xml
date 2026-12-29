@@ -9,7 +9,7 @@
 
   <application android:label="JaSeq 持仓统筹"
                android:icon="@mipmap/ic_launcher"
-               android:allowBackup="true"
+               android:allowBackup="false"
                android:supportsRtl="true"
                android:networkSecurityConfig="@xml/network_security_config">
     <!-- 把缓存目录 updates/ 下校验过的 APK 以 content:// 临时授权给系统包安装器。 -->

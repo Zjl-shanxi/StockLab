@@ -886,6 +886,8 @@ public class PortfolioViewModel : ViewModelBase
                 Name = entry.Name,
                 Cost = entry.Cost,
                 Shares = entry.Shares,
+                TodayBuyShares = entry.TodayBuyShares,
+                TodayBuyPrice = entry.TodayBuyPrice,
             });
         }
 
@@ -920,6 +922,54 @@ public class PortfolioViewModel : ViewModelBase
         StatusBrush = _holdings.Count > 0 ? Palette.Accent : Palette.Warn;
         RebuildSymbols();
         RefreshAlertSymbolOptions();
+        if (_holdings.Count == 0)
+        {
+            ShowEmptyPortfolioState(setStatus: false);
+        }
+    }
+
+    /// <summary>
+    /// 删除最后一只持仓 / 导入空配置后，清空上一份快照驱动的表格、合计、风险、因子与净值曲线，
+    /// 避免「已删除但页面仍停在旧持仓」持续到重启或下一拍监测。
+    /// </summary>
+    private void ShowEmptyPortfolioState(bool setStatus = true)
+    {
+        _snapshot = null;
+        Rows.Clear();
+        _rowCache.Clear();
+        _rowLayoutKey = string.Empty;
+        HasRows = false;
+        TotalCells.Clear();
+        _totalCache.Clear();
+        _totalLayoutKey = string.Empty;
+        RefreshPlaceholders();
+        SummaryText = "还没有持仓 · 录入成本与数量后开始统计";
+        SourceText = string.Empty;
+        LastUpdatedText = string.Empty;
+        _totalProfitText = "—";
+        _totalDayText = "今日 —";
+        _totalProfitBrush = Palette.Muted;
+        OnPropertyChanged(nameof(TotalProfitText), nameof(TotalDayText), nameof(TotalProfitBrush));
+        RiskItems.Clear();
+        RiskCaption = "基于近 250 个交易日与当前持仓份额测算";
+        FactorRows.Clear();
+        FactorItems.Clear();
+        FactorCaption = "因子诊断基于现有日线与实时价测算（价量因子，不含基本面）";
+        FactorSummaryText = "读取持仓与日线后显示持仓体检结论。";
+        EquityPoints = Array.Empty<NavPoint>();
+        EquitySummaryText = "还没有持仓：添加一只股票后就能看到净值曲线。";
+        EquityNoteText = string.Empty;
+        EquityReturnText = "—";
+        EquityBenchmarkText = "—";
+        EquityDrawdownText = "—";
+        EquityWinRateText = "—";
+        _equityLoadedAt = default;
+        OnPropertyChanged(nameof(EquityReturnText), nameof(EquityBenchmarkText), nameof(EquityDrawdownText), nameof(EquityWinRateText));
+        if (setStatus)
+        {
+            StatusText = "还没有持仓，请先在左侧添加";
+            StatusBrush = Palette.Warn;
+        }
     }
 
     /// <summary>重新从磁盘读取配置（手工改过 settings.json 后不必重启）。</summary>
@@ -1093,12 +1143,7 @@ public class PortfolioViewModel : ViewModelBase
 
         if (_holdings.Count == 0)
         {
-            StatusText = "还没有持仓，请先在左侧添加";
-            StatusBrush = Palette.Warn;
-            FactorRows.Clear();
-            FactorItems.Clear();
-            FactorCaption = "因子诊断基于现有日线与实时价测算（价量因子，不含基本面）";
-            FactorSummaryText = "读取持仓与日线后显示持仓体检结论。";
+            ShowEmptyPortfolioState();
             return;
         }
 
@@ -1299,7 +1344,14 @@ public class PortfolioViewModel : ViewModelBase
         _holdings.Remove(existing);
         _requestSave();
         HoldingsChanged?.Invoke(this, EventArgs.Empty);
-        _ = RefreshAsync();
+        if (_holdings.Count == 0)
+        {
+            ShowEmptyPortfolioState();
+        }
+        else
+        {
+            _ = RefreshAsync();
+        }
         return true;
     }
 
@@ -2304,11 +2356,18 @@ public class PortfolioViewModel : ViewModelBase
             return;
         }
 
+        if (!Uri.TryCreate(row.Item.Url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            AppLog.Info("已拒绝打开非 http(s) 资讯链接");
+            return;
+        }
+
         try
         {
             if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
             {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(row.Item.Url)
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri)
                 {
                     UseShellExecute = true,
                 });
@@ -4122,7 +4181,9 @@ public class PortfolioViewModel : ViewModelBase
 
         var summary = TradeLedger.Settle(_trades);
 
-        foreach (var trade in _trades.OrderByDescending(t => t.Date).ThenByDescending(t => t.Id, StringComparer.Ordinal))
+        // 同一天的多笔成交按用户录入顺序保留（LINQ OrderByDescending 是稳定排序）；
+        // 不能按随机 Guid 的 Id 排，否则同日先买后卖会被随机倒序，成本 / 盈亏算错。
+        foreach (var trade in _trades.OrderByDescending(t => t.Date))
         {
             DealRows.Add(new DealRow
             {
@@ -4349,6 +4410,10 @@ public class PortfolioViewModel : ViewModelBase
         {
             existing.Cost = cost;
             existing.Shares = shares;
+            // 编辑已有持仓时也必须保存「今日买入」两个字段：LoadForEdit 会把它们载入编辑区，
+            // 用户改完点保存若丢掉会导致今日盈亏按昨收计算错误。
+            existing.TodayBuyShares = todayShares;
+            existing.TodayBuyPrice = todayPrice;
             StatusText = $"已更新 {info.Code}";
         }
 
@@ -4385,7 +4450,14 @@ public class PortfolioViewModel : ViewModelBase
         UpdateEditHint();
         HoldingsChanged?.Invoke(this, EventArgs.Empty);
         _requestSave();
-        _ = RefreshAsync();
+        if (_holdings.Count == 0)
+        {
+            ShowEmptyPortfolioState();
+        }
+        else
+        {
+            _ = RefreshAsync();
+        }
     }
 
     /// <summary>点击表格行时把该标的载入编辑区。</summary>

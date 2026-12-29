@@ -90,7 +90,7 @@ public class PortfolioService
                 series[symbol.TencentId] = load.Series;
                 metrics.Add(Compute(input, load.Series, options));
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
@@ -119,7 +119,7 @@ public class PortfolioService
 
             return load.Series;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
@@ -302,4 +302,3 @@ public class PortfolioService
 public sealed record PortfolioBuildResult(
     PortfolioSnapshot Snapshot,
     IReadOnlyDictionary<string, BarSeries> Series);
-

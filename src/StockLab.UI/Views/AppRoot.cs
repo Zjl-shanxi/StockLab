@@ -21,4 +21,7 @@ public sealed class AppRoot : UserControl
 
     /// <summary>当前是否已经显示正式界面。</summary>
     public bool HasMain => _content.Content is not SplashView;
+
+    /// <summary>系统返回键交给当前 MainView 处理；未消费时由 Activity 按系统默认退出。</summary>
+    public bool TryHandleBack() => _content.Content is MainView main && main.TryHandleBack();
 }

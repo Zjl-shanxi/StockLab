@@ -9,6 +9,8 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
+using System.Text.Json;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using StockLab.Core.Data;
@@ -138,6 +140,16 @@ public class MainViewModel : ViewModelBase
 
     private string _settingsHint = string.Empty;
 
+    private AppSettings? _pendingImportSettings;
+    private string _pendingImportName = string.Empty;
+
+    /// <summary>已选好并校验通过、等待用户再次确认覆盖的导入配置。</summary>
+    public bool HasPendingImport => _pendingImportSettings is not null;
+
+    public string PendingImportText => _pendingImportSettings is null
+        ? string.Empty
+        : $"已选择 {_pendingImportName}。确认后会用该文件覆盖当前全部配置（原配置保留为 settings.json.bak）；取消则不修改任何内容。";
+
     /// <summary>全局单例，与参考项目保持一致的静态入口。</summary>
     public static MainViewModel Instance { get; } = new();
 
@@ -179,6 +191,7 @@ public class MainViewModel : ViewModelBase
         Settings = new SettingsViewModel(
             () => new AppSettings
             {
+                Theme = _themeMode,
                 HotkeyToggleFloat = _hotkeyToggleFloat,
                 RealtimePriority = _realtimePriority,
                 DailyPriority = _dailyPriority,
@@ -186,6 +199,7 @@ public class MainViewModel : ViewModelBase
             },
             () =>
             {
+                _themeMode = Settings.ThemeMode;
                 _hotkeyToggleFloat = Settings.HotkeyText;
                 _realtimePriority = Settings.RealtimePriority.Select(p => p.Id).ToList();
                 _dailyPriority = Settings.DailyPriority.Select(p => p.Id).ToList();
@@ -281,9 +295,9 @@ public class MainViewModel : ViewModelBase
 
     private void ToggleTheme()
     {
-        var next = ThemeManager.Toggle();
+        var next = ThemeManager.IsDark ? ThemeManager.Light : ThemeManager.Dark;
+        Settings.SetTheme(next);
         OnPropertyChanged(nameof(ThemeButtonText));
-        SaveSettings();
         StatusText = next == ThemeManager.Light ? "已切换到白天主题" : "已切换到黑夜主题";
         StatusBrush = Palette.Secondary;
     }
@@ -717,18 +731,12 @@ public class MainViewModel : ViewModelBase
         }
     }
 
-    /// <summary>从文件导入配置（覆盖当前配置，建议先导出备份）。</summary>
+    /// <summary>选择并校验配置文件；此时不修改当前配置，等待用户在设置页点击「确认覆盖」。</summary>
     public async Task<string> ImportSettingsAsync()
     {
         if (_storageProvider is null)
         {
             return "当前平台不支持导入";
-        }
-
-        var location = StockLab.Core.Storage.SettingsLocator.Resolve();
-        if (location.Directory is null)
-        {
-            return "当前平台没有可写配置目录";
         }
 
         try
@@ -746,28 +754,174 @@ public class MainViewModel : ViewModelBase
             }
 
             await using var src = await files[0].OpenReadAsync();
-            using var reader = new StreamReader(src);
-            var json = await reader.ReadToEndAsync();
-
-            var restored = System.Text.Json.JsonSerializer.Deserialize<Core.Models.AppSettings>(json);
-            if (restored is null)
+            using var reader = new StreamReader(src, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            var builder = new StringBuilder();
+            var buffer = new char[8192];
+            var totalChars = 0;
+            while (true)
             {
-                return "文件内容无法识别";
+                var read = await reader.ReadAsync(buffer.AsMemory());
+                if (read <= 0) break;
+                totalChars += read;
+                if (totalChars > MaxImportChars)
+                {
+                    return $"导入失败：配置文件过大（最多 {MaxImportChars / 1024 / 1024} MB）";
+                }
+
+                builder.Append(buffer, 0, read);
             }
 
-            Directory.CreateDirectory(location.Directory);
-            await File.WriteAllTextAsync(Path.Combine(location.Directory, "settings.json"), json);
+            var json = builder.ToString();
+            if (!TryValidateImportJson(json, out var reason))
+            {
+                return "导入失败：" + reason;
+            }
 
-            ApplySettings(restored);
-            _settingsStore.Save(restored);
-            await Portfolio.RefreshAsync().ConfigureAwait(true);
-            return "已导入：" + files[0].Name;
+            // 与导出 / settings.json 保持同一个 camelCase 源生成上下文；默认反射反序列化区分大小写，
+            // 会静默读成空配置（曾导致「导入自己的备份』清空持仓）。同时避免 Android AOT 裁剪风险。
+            var restored = JsonSerializer.Deserialize(json, AppSettingsJsonContext.Default.AppSettings);
+            if (restored is null)
+            {
+                return "导入失败：文件内容无法识别";
+            }
+
+            if (!NormalizeImportedSettings(restored, out reason))
+            {
+                return "导入失败：" + reason;
+            }
+
+            _pendingImportSettings = restored;
+            _pendingImportName = files[0].Name;
+            Settings.NotifyImportPendingChanged();
+            Common.AppLog.Info($"已预检待导入的配置：{_pendingImportName}（尚未覆盖当前配置）");
+            return $"已选择 {files[0].Name}：请确认是否覆盖当前配置（原配置将保留为 settings.json.bak）";
         }
         catch (Exception ex)
         {
-            Common.AppLog.Error("导入配置失败", ex);
+            Common.AppLog.Error("读取导入配置失败", ex);
             return "导入失败：" + ex.Message;
         }
+    }
+
+    /// <summary>用户在设置页再次确认后，原子写入配置并应用；旧配置自动保留为 settings.json.bak。</summary>
+    public async Task<string> ConfirmImportSettingsAsync()
+    {
+        var pending = _pendingImportSettings;
+        var name = _pendingImportName;
+        if (pending is null)
+        {
+            return "没有待确认的导入配置";
+        }
+
+        if (_settingsStore is null)
+        {
+            return "导入失败：配置尚未初始化";
+        }
+
+        try
+        {
+            if (!_settingsStore.Save(pending))
+            {
+                return "导入失败：写入配置失败：" + _settingsStore.LastError;
+            }
+
+            ApplySettings(pending);
+            _pendingImportSettings = null;
+            _pendingImportName = string.Empty;
+            Settings.NotifyImportPendingChanged();
+            await Portfolio.RefreshAsync().ConfigureAwait(true);
+            return $"已导入：{name}（旧配置已备份为 settings.json.bak）";
+        }
+        catch (Exception ex)
+        {
+            Common.AppLog.Error("应用导入配置失败（已保留备份）", ex);
+            return "导入失败：应用配置时出错：" + ex.Message;
+        }
+    }
+
+    /// <summary>取消还未确认的导入，不改动记忆中的配置与磁盘文件。</summary>
+    public string CancelPendingImport()
+    {
+        _pendingImportSettings = null;
+        _pendingImportName = string.Empty;
+        Settings.NotifyImportPendingChanged();
+        return "已取消导入，当前配置未改动";
+    }
+
+    private const int MaxImportChars = 4 * 1024 * 1024;
+
+    private static bool TryValidateImportJson(string json, out string error)
+    {
+        error = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+                MaxDepth = 64,
+            });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("portfolio", out var portfolio) ||
+                portfolio.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("version", out var version) ||
+                version.ValueKind != JsonValueKind.Number)
+            {
+                error = "不是 JaSeq 持仓统筹导出的配置文件（缺少 version / portfolio）。请选择「导出配置」生成的 JSON。";
+                return false;
+            }
+
+            return true;
+        }
+        catch (JsonException)
+        {
+            error = "文件不是有效的 JSON。";
+            return false;
+        }
+    }
+
+    private static bool NormalizeImportedSettings(AppSettings settings, out string error)
+    {
+        error = string.Empty;
+        settings.Watchlist ??= new List<WatchlistEntry>();
+        settings.WatchItems ??= new List<WatchItem>();
+        settings.Trades ??= new List<TradeEntry>();
+        settings.Alerts ??= new List<AlertRule>();
+        settings.RealtimePriority ??= new List<string>();
+        settings.DailyPriority ??= new List<string>();
+        settings.Layout ??= new List<LayoutWidgetSetting>();
+        settings.Portfolio ??= PortfolioSettings.CreateDefault();
+        settings.Portfolio.VisibleColumns ??= new List<string>();
+        settings.Portfolio.Holdings ??= new List<HoldingEntry>();
+
+        settings.Watchlist.RemoveAll(x => x is null);
+        settings.WatchItems.RemoveAll(x => x is null);
+        settings.Trades.RemoveAll(x => x is null);
+        settings.Alerts.RemoveAll(x => x is null);
+        settings.Portfolio.Holdings.RemoveAll(x => x is null);
+        settings.ProviderId ??= string.Empty;
+        settings.HotkeyToggleFloat = string.IsNullOrWhiteSpace(settings.HotkeyToggleFloat) ? "Ctrl+Alt+F" : settings.HotkeyToggleFloat;
+        settings.Theme = settings.Theme is "system" or "dark" or "light" ? settings.Theme : ThemeManager.System;
+
+        if (settings.Portfolio.Holdings.Count > 5000 || settings.Watchlist.Count > 5000 ||
+            settings.WatchItems.Count > 5000 || settings.Trades.Count > 50000 || settings.Alerts.Count > 5000)
+        {
+            error = "配置中的记录数量过多（持仓 / 自选上限 5000，成交上限 50000），已拒绝导入。";
+            return false;
+        }
+
+        foreach (var holding in settings.Portfolio.Holdings)
+        {
+            if (!double.IsFinite(holding.Cost) || !double.IsFinite(holding.Shares) ||
+                holding.Cost <= 0 || holding.Shares <= 0)
+            {
+                error = "配置包含无效持仓（成本价 / 数量必须为正数）；已拒绝导入，当前配置未改动。";
+                return false;
+            }
+        }
+
+        return true;
     }
     /// <summary>注入文件选择器（由桌面/网页/安卓宿主在窗口创建后调用）。</summary>
     public void AttachStorageProvider(IStorageProvider? storageProvider)
@@ -1406,9 +1560,9 @@ public class MainViewModel : ViewModelBase
         Portfolio.ApplyTrades(settings.Trades ?? new List<TradeEntry>());
         Portfolio.ApplyAlerts(settings.Alerts ?? new List<AlertRule>());
         Core.Data.DataProviderRegistry.ApplyPriority(_dailyPriority);
-        Settings.Reload();
         _themeMode = string.IsNullOrWhiteSpace(settings.Theme) ? ThemeManager.System : settings.Theme!;
         ThemeManager.Apply(_themeMode);
+        Settings.Reload();
         Settings.NotifyThemeChanged();
         OnPropertyChanged(nameof(ThemeButtonText));
 
@@ -1587,7 +1741,9 @@ public class MainViewModel : ViewModelBase
                 .ToList(),
             Parameters = parameters,
             ProviderId = SelectedSource?.ProviderId ?? string.Empty,
-            Theme = ThemeManager.Current,
+            // 保存用户选择的原始模式（system / dark / light），不能保存已解析的 dark / light；
+            // 否则「跟随系统」在第一次保存后就变成固定主题，重启也不再跟随系统。
+            Theme = _themeMode,
             WatchItems = Portfolio.ExportWatchItems().ToList(),
             Trades = Portfolio.Trades.ToList(),
             Alerts = Portfolio.Alerts.ToList(),

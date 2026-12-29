@@ -28,11 +28,8 @@ docs/images/generated/
 Thumbs.db
 .DS_Store
 
-# 安卓签名密钥（个人自用，不入库）
-keystore/*.jks
-keystore/keystore-secrets.txt
-
-keystore/signing.props
+# 安卓签名密钥与任意备份（个人自用，整个目录不入库）
+keystore/
 dist/
 
 # 桌面绿色版自动更新缓存与旧版本备份（位于程序目录同级，不随仓库分发）

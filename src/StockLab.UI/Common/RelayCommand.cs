@@ -71,6 +71,12 @@ public class AsyncRelayCommand : ICommand
         {
             await _execute(parameter).ConfigureAwait(true);
         }
+        catch (Exception ex)
+        {
+            // async void 命令里的异常若逃逸会直接触发 UI 线程未处理异常（通常表现为闪退）。
+            // 各业务方法应自行显示错误；这里兜底记录，保证单个请求超时不会杀掉整个应用。
+            AppLog.Error("异步命令执行失败：" + ex.Message, ex);
+        }
         finally
         {
             _isRunning = false;

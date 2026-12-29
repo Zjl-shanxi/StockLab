@@ -225,6 +225,30 @@ public class MainActivity : AvaloniaMainActivity
         });
     }
 
+    /// <summary>
+    /// 系统返回键优先交给共享 UI：关闭导航抽屉 / 回测参数面板，再从设置 / 回测 / 天梯返回持仓首页。
+    /// 只有已在首页且无浮层时才交给系统退出，避免在设置或回测页按返回直接退到桌面。
+    /// </summary>
+    public override void OnBackPressed()
+    {
+        try
+        {
+            if (Avalonia.Application.Current?.ApplicationLifetime
+                    is Avalonia.Controls.ApplicationLifetimes.ISingleViewApplicationLifetime single
+                && single.MainView is StockLab.UI.Views.AppRoot root
+                && root.TryHandleBack())
+            {
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Warn("JaSeq", "处理返回键失败，使用系统默认行为：" + ex.Message);
+        }
+
+        base.OnBackPressed();
+    }
+
 }
 /// <summary>把崩溃写到应用私有目录，便于从手机上取出排查。</summary>
 internal static class CrashLog

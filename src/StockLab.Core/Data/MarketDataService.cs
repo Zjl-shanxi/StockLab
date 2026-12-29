@@ -69,7 +69,7 @@ public class MarketDataService
         {
             result = await LoadCoreAsync(symbol, from, to, mode, providerId, cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }

@@ -130,6 +130,17 @@ public partial class SettingsView : UserControl
         SetStatus(result);
     }
 
+    private async void OnConfirmImportClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var result = await ViewModels.MainViewModel.Instance.ConfirmImportSettingsAsync();
+        SetStatus(result);
+    }
+
+    private void OnCancelImportClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        SetStatus(ViewModels.MainViewModel.Instance.CancelPendingImport());
+    }
+
     private void SetStatus(string text)
     {
         if (DataContext is ViewModels.SettingsViewModel vm)

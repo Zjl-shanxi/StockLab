@@ -93,7 +93,7 @@ public sealed class EastmoneyLimitUpSource
             var body = await Http.GetStringAsync(url, cancellationToken).ConfigureAwait(false);
             return ParsePool(body).ToList();
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }

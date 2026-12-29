@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using StockLab.Core.Models;
 using StockLab.Core.Services;
@@ -110,5 +110,22 @@ public sealed class TradeLedgerTests
         Assert.Equal(1500 + (-1000), summary.RealizedProfit, 2);
         Assert.Equal(0.5, summary.WinRate, 2);   // 一赚一亏
         Assert.Equal(4, summary.Count);
+    }
+
+    [Fact]
+    public void SameDayTrades_ShouldKeepEntryOrderNotSortByRandomId()
+    {
+        // 同一天先买后卖；显式使用和进入顺序相反的 Id，确保不再按随机 Guid 排成「先卖后买」。
+        var buy = Buy(10, 100, day: 5);
+        var sell = Sell(12, 100, day: 5);
+        buy.Id = "z-first-buy";
+        sell.Id = "a-second-sell";
+
+        var summary = TradeLedger.Settle(new[] { buy, sell });
+
+        var position = summary.Positions[0];
+        Assert.Equal(0, position.Shares, 2);
+        Assert.Equal(200, position.RealizedProfit, 2);
+        Assert.Equal(2, position.Count);
     }
 }

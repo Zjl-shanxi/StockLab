@@ -30,6 +30,20 @@ public partial class PortfolioView : UserControl
     private bool _isNarrow;
     private bool _sidebarOpened;
 
+    /// <summary>Android 返回键用：手机端侧面板（含折叠的持仓维护/参数区）打开时先关闭它。</summary>
+    public bool TryCloseMobileSidebar()
+    {
+        if (!_sidebarOpened)
+        {
+            return false;
+        }
+
+        _sidebarOpened = false;
+        SidePanel.IsVisible = false;
+        SidebarToggle.Content = "☰ 面板";
+        return true;
+    }
+
     private bool _phoneLayout;
 
     private UniformGrid? _kpiPanel;

@@ -8,6 +8,7 @@
 
 using StockLab.Core.Models;
 using StockLab.Core.Storage;
+using System.Text.Json;
 using Xunit;
 
 namespace StockLab.Tests;
@@ -107,6 +108,42 @@ public class SettingsStoreTests
 
         Assert.Empty(settings.Portfolio.Holdings);
         Assert.Empty(settings.Watchlist);
+    }
+
+    [Fact]
+    public void ExportedJson_CamelCase_ShouldRoundTripWithSourceContext()
+    {
+        // 回归：导入必须使用与导出 / SettingsStore 相同的 camelCase 源生成上下文；
+        // 曾用默认大小写敏感反序列化导致「导入自己的备份」清空全部持仓。
+        var directory = CreateTempDirectory();
+        try
+        {
+            var store = new SettingsStore(directory);
+            var settings = AppSettings.CreateDefault();
+            settings.Theme = "dark";
+            settings.Watchlist.Add(new WatchlistEntry { Symbol = "sh600519", Name = "贵州茅台" });
+            settings.Portfolio.Holdings.Add(new HoldingEntry
+            {
+                Symbol = "sh600519", Name = "贵州茅台", Cost = 1420, Shares = 200,
+                TodayBuyShares = 100, TodayBuyPrice = 1500,
+            });
+            Assert.True(store.Save(settings));
+
+            var json = File.ReadAllText(Path.Combine(directory, "settings.json"));
+            Assert.Contains("\"portfolio\"", json);
+
+            var restored = JsonSerializer.Deserialize(json, AppSettingsJsonContext.Default.AppSettings);
+            Assert.NotNull(restored);
+            Assert.Equal("dark", restored.Theme);
+            Assert.Single(restored.Watchlist);
+            Assert.Single(restored.Portfolio.Holdings);
+            Assert.Equal(100, restored.Portfolio.Holdings[0].TodayBuyShares);
+            Assert.Equal(1500, restored.Portfolio.Holdings[0].TodayBuyPrice);
+        }
+        finally
+        {
+            TryDelete(directory);
+        }
     }
 
     /// <summary>没有可用目录时应标记为非持久化，且读写不抛异常。</summary>

@@ -100,6 +100,17 @@ public sealed class SettingsViewModel : ViewModelBase
 
     /// <summary>供视图写入导出/导入结果。</summary>
     public void SetDataTransferStatus(string text) => DataTransferStatus = text;
+
+    /// <summary>导入已完成预检，等待用户确认覆盖。</summary>
+    public bool HasPendingImport => MainViewModel.Instance.HasPendingImport;
+
+    public string PendingImportText => MainViewModel.Instance.PendingImportText;
+
+    public void NotifyImportPendingChanged()
+    {
+        OnPropertyChanged(nameof(HasPendingImport));
+        OnPropertyChanged(nameof(PendingImportText));
+    }
     /// <summary>切换主题：system（跟随系统）/ dark / light，立即生效并写入配置。</summary>
     public void SetTheme(string mode)
     {
@@ -231,7 +242,10 @@ public sealed class SettingsViewModel : ViewModelBase
             {
                 _availableUpdate = null;
                 _preparedUpdate = null;
-                UpdateStatusText = "检查更新失败：" + result.Message;
+                // 核心更新器对未知异常已带「检查更新失败：」前缀，这里避免界面显示「检查更新失败：检查更新失败：…」。
+                UpdateStatusText = result.Message.StartsWith("检查更新失败", StringComparison.Ordinal)
+                    ? result.Message
+                    : "检查更新失败：" + result.Message;
                 UpdateStatusBrush = Palette.Up;
                 return;
             }
@@ -317,7 +331,7 @@ public sealed class SettingsViewModel : ViewModelBase
                 var preparation = await service.DownloadAndPrepareUpdateAsync(update, progress);
                 if (!preparation.Success || preparation.Prepared is null)
                 {
-                    UpdateStatusText = "更新失败：" + preparation.Message;
+                    UpdateStatusText = FormatUpdateFailure(preparation.Message);
                     UpdateStatusBrush = Palette.Up;
                     return;
                 }
@@ -335,6 +349,13 @@ public sealed class SettingsViewModel : ViewModelBase
             {
                 UpdateStatusText = launch.Message;
                 UpdateStatusBrush = launch.NeedsUserAction ? Palette.Warn : Palette.Up;
+                if (!launch.NeedsUserAction)
+                {
+                    // 更新包已损坏 / 被清理 / 签名校验失败：清掉旧 PreparedUpdate，下次点击重新检查并下载，
+                    // 不能一直重试同一个坏包。需要用户授权（如 Android 安装未知来源）时保留已校验包。
+                    _preparedUpdate = null;
+                    NotifyUpdateStateChanged();
+                }
                 return;
             }
 
@@ -429,6 +450,17 @@ public sealed class SettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(UpdateActionText));
     }
 
+    private static string FormatUpdateFailure(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return "更新失败：未知错误";
+        return message.StartsWith("更新失败", StringComparison.Ordinal) ||
+               message.StartsWith("准备更新失败", StringComparison.Ordinal) ||
+               message.StartsWith("准备 Android 更新失败", StringComparison.Ordinal) ||
+               message.StartsWith("下载更新失败", StringComparison.Ordinal)
+            ? message
+            : "更新失败：" + message;
+    }
+
     private static void ScheduleDesktopShutdown()
     {
         if (Avalonia.Application.Current?.ApplicationLifetime is not Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
@@ -455,6 +487,8 @@ public sealed class SettingsViewModel : ViewModelBase
     public void Reload()
     {
         var settings = _read();
+        _themeMode = settings.Theme;
+        NotifyThemeChanged();
         HotkeyText = settings.HotkeyToggleFloat;
         _showHelpHints = settings.ShowHelpHints;
         OnPropertyChanged(nameof(ShowHelpHints));

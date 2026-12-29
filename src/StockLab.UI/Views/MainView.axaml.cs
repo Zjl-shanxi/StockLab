@@ -39,6 +39,8 @@ public partial class MainView : UserControl
 
     private MainViewModel? _viewModel;
 
+    private TopLevel? _hookedTopLevel;
+
     public MainView()
     {
         InitializeComponent();
@@ -52,6 +54,77 @@ public partial class MainView : UserControl
                 Dispatcher.UIThread.Post(RepairShellMenuChrome, DispatcherPriority.Loaded);
             }
         };
+    }
+
+    /// <inheritdoc />
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        // Android 14 的预测式返回键由 AvaloniaActivity 的 OnBackPressedDispatcher → TopLevel.BackRequested 触发，
+        // 不会调用 Activity.OnBackPressed override；这里订阅 BackRequested 才是 API 33+ 真正可达的路径。
+        _hookedTopLevel = TopLevel.GetTopLevel(this);
+        if (_hookedTopLevel is not null)
+        {
+            _hookedTopLevel.BackRequested += OnTopLevelBackRequested;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (_hookedTopLevel is not null)
+        {
+            _hookedTopLevel.BackRequested -= OnTopLevelBackRequested;
+            _hookedTopLevel = null;
+        }
+
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnTopLevelBackRequested(object? sender, RoutedEventArgs e)
+    {
+        if (TryHandleBack())
+        {
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// Android 系统返回键（也便于其它单视图宿主复用）：先收抽屉 / 回测参数面板，再回持仓首页；
+    /// 已在持仓首页且无浮层时返回 false，由宿主交给系统默认行为（退出到桌面）。
+    /// </summary>
+    public bool TryHandleBack()
+    {
+        if (AppShell.EffectiveIsMenuOpen && AppShell.IsCompactMenuEnabled)
+        {
+            AppShell.IsMenuOpen = false;
+            return true;
+        }
+
+        if (_viewModel is null)
+        {
+            return false;
+        }
+
+        if (_viewModel.IsSidebarOpen)
+        {
+            _viewModel.IsSidebarOpen = false;
+            return true;
+        }
+
+        var portfolioView = this.GetVisualDescendants().OfType<PortfolioView>().FirstOrDefault();
+        if (portfolioView is not null && portfolioView.TryCloseMobileSidebar())
+        {
+            return true;
+        }
+
+        if (!_viewModel.IsPortfolioPage)
+        {
+            _viewModel.ShowPortfolioCommand.Execute(null);
+            return true;
+        }
+
+        return false;
     }
 
     /// <inheritdoc />

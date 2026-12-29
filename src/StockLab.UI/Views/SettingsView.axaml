@@ -120,19 +120,41 @@
                 <StackPanel Spacing="11">
                     <TextBlock Classes="SectionTitle" Text="数据备份" />
                     <TextBlock Classes="FieldHint"
-                               Text="配置存在本机应用目录里，换手机或重装前先导出；导入会覆盖当前配置。"
+                               Text="配置存在本机应用目录里，换手机或重装前先导出。导入会先校验文件，确认后才覆盖当前配置。"
                                TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Height="34" Padding="16,0" Classes="Ghost" FontSize="11.5"
+                    <WrapPanel Orientation="Horizontal">
+                        <Button Height="34" Padding="16,0" Classes="Ghost" FontSize="11.5" Margin="0,0,8,0"
                                 Click="OnExportClick" Content="导出配置"
                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
                         <Button Height="34" Padding="16,0" Classes="Ghost" FontSize="11.5"
                                 Click="OnImportClick" Content="导入配置"
                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
-                        <TextBlock VerticalAlignment="Center" FontSize="11"
-                                   Foreground="{DynamicResource BrushTextMuted}"
-                                   Text="{Binding DataTransferStatus}" />
-                    </StackPanel>
+                    </WrapPanel>
+                    <TextBlock FontSize="11"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               Text="{Binding DataTransferStatus}"
+                               TextWrapping="Wrap" />
+                    <Border IsVisible="{Binding HasPendingImport}"
+                            Background="{DynamicResource BrushPanelSoft}"
+                            BorderBrush="{DynamicResource BrushAccent}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="11,9">
+                        <StackPanel Spacing="8">
+                            <TextBlock FontSize="11.5"
+                                       Foreground="{DynamicResource BrushText}"
+                                       Text="{Binding PendingImportText}"
+                                       TextWrapping="Wrap" />
+                            <WrapPanel Orientation="Horizontal">
+                                <Button Height="34" Padding="16,0" Classes="Primary" FontSize="11.5" Margin="0,0,8,0"
+                                        Click="OnConfirmImportClick" Content="确认覆盖当前配置"
+                                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                                <Button Height="34" Padding="16,0" Classes="Ghost" FontSize="11.5"
+                                        Click="OnCancelImportClick" Content="取消，不改动"
+                                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </Border>
             <Border x:Name="HotkeyCard" Classes="Card">
