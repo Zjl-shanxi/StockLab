@@ -29,7 +29,7 @@
 **只有获得当次明确授权后，才执行“发布更新清单”（默认同时发布 PC 与 Android；用户明确限定范围时按用户范围）：**
 
 1. 确认要发布的提交与新版本号；用户没指定版本时，用 GitHub 最新发布版本的下一个 `MAJOR.MINOR.PATCH`。不要为发版手改 `Directory.Build.props` 的版本号。
-2. 预检：`dotnet build StockLab.sln` 通过、SelfTest 全部通过（当前期望 162 个用例；合法新增测试后同步更新期望）、Android 能编译；不要把未验证的版本发出去。
+2. 预检：`dotnet build StockLab.sln` 通过、SelfTest 全部通过（当前期望 167 个用例；合法新增测试后同步更新期望）、Android 能编译；不要把未验证的版本发出去。
 3. 触发方式只有手动 dispatch：在 GitHub Actions → **Release PC and Android** → **Run workflow**，填 `version`（x.y.z，不带 v）并把 `confirm_publish` 选为 **`PUBLISH`**；或者由维护者 / 当次获授权 agent 调用带同样两个输入的 `workflow_dispatch` API。**push tag 不会再触发发布**，不要创建 / 推送真实版本 tag 来“发布”。
 4. 等待并核验：workflow 成功创建非 draft / 非 prerelease 的 Latest Release；五个资产齐全（PC zip + sha256、Android APK + sha256、`latest.json`）；`latest.json.version` 与新版本一致，两个平台下载文件的 SHA-256 与清单 / `.sha256` 一致；APK `versionName` 等于版本、`versionCode = major*1000000 + minor*1000 + patch`，签名 keystore 与既有版本一致。
 5. 向用户报告 Release 链接、版本、两端资产和验证结果。**发完当前这一个版本就停止**，绝不顺手递增 tag 再发一版；另一个版本必须等用户新的明确发布指令。
@@ -46,6 +46,7 @@
 - **PC 更新**：`src/StockLab.Core/Updates/GitHubReleasesUpdater.cs` 下载验证 zip，解压到程序同级缓存，`apply-update.ps1` 等主程序退出后替换可写绿色版目录（保留 `Settings` / `Logs`）、新版本启动 8 秒内失败则回滚。开发构建（`bin\Debug` / `Release`）、只读目录和磁盘根目录拒绝自动替换。
 - **Android 更新**：`src/StockLab.Android/Updates/AndroidAppUpdater.cs` 复用同一清单 / 下载 / SHA-256 校验（`assetKey=android`），启动时自动检查一次、设置页可手动检查；下载到 app cache，`FileProvider` 交给系统包安装器，用户必须在系统界面确认安装，App 不能静默覆盖自身（无需 root）。首次更新可能被要求授予「安装未知应用」权限。Android 版本号取 Android package 的 `versionName`，不只看托管程序集版本。
 - **网络与代理不变量**：官方 GitHub 源始终优先。只有 Android 在官方检查 / 下载失败时自动回退到公开下载代理 `https://ghproxy.net/`、`https://gh-proxy.com/`（第三方、可用性不保证；只用于 APK / 清单）；PC 更新器不使用任何第三方代理。代理下载仍须 SHA-256 校验，APK 最终由 Android 系统安装器校验与已安装版本相同的签名，因此第三方代理不能安装别的签名 APK。
+- **签名门禁**：Android Release 构建必须有正式签名（`-p:AndroidKeyStore=true` 或 `keystore/signing.props`），否则 csproj 直接失败，绝不允许静默用公开 debug 密钥签名的发布包。
 - **安全不变量**：keystore、`keystore-secrets.txt`、签名密码只存在本地 `keystore/`（已被 `.gitignore` 忽略）与加密的 GitHub Actions secrets；绝不提交、打印、打包进 zip / APK / artifact。Actions secrets 名为 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`、`ANDROID_STORE_PASSWORD`。`Settings/`、个人持仓、`Logs/` 不入库也不进 Release 包。
 - **文档权威顺序**：用户当前明确指令 > 本 `AGENTS.md` > [docs/github-releases.md](docs/github-releases.md)（发布 / 更新细化流程与排障）> [README.md](README.md)（用户安装说明）> 历史记录。`docs/images/lumina-*` 是当前 LuminaUI 说明截图；更新界面或文档结论时同步刷新。
 
@@ -54,7 +55,7 @@
 - **必须用 `D:\dotnet10\dotnet.exe`**。`global.json` 固定 `10.0.405`，Program Files 的 `dotnet` 没有 net10 SDK。
   已安装：SDK 10.0.405 在 `D:\dotnet10`；android/wasm-tools workload 也在那里；Android SDK 在 `D:\Android\Sdk`。
 - 构建：`D:\dotnet10\dotnet.exe build D:\VS\Avalonia\StockLab\StockLab.sln -v q --nologo`
-- 测试：`D:\dotnet10\dotnet.exe run --project D:\VS\Avalonia\StockLab\tools\StockLab.SelfTest\StockLab.SelfTest.csproj -c Debug` → 期望 `合计 162 个用例，通过 162，失败 0`
+- 测试：`D:\dotnet10\dotnet.exe run --project D:\VS\Avalonia\StockLab\tools\StockLab.SelfTest\StockLab.SelfTest.csproj -c Debug` → 期望 `合计 167 个用例，通过 167，失败 0`
 - 截图（无头渲染）：`D:\dotnet10\dotnet.exe run --project tools\StockLab.Snapshot\StockLab.Snapshot.csproj -c Debug -- <png> <宽> <高> online live page=portfolio|backtest|ladder|settings settings=<临时配置目录>`
   - **Snapshot 在 `window.Show()` 后必须 `window.SetContent(new MainView { DataContext = viewModel })`**，否则只截到启动占位。
   - `page=ladder` 在 SetContent 之后切换（见 Program.cs）。

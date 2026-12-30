@@ -133,7 +133,7 @@ dotnet build StockLab.sln
 # 2) 运行桌面端
 dotnet run --project src/StockLab.Desktop
 
-# 3) 跑单元测试（162 个用例，覆盖信号时点、撮合、费用、指标、持仓收益、实时行情解析、配置持久化、GitHub 更新器）
+# 3) 跑单元测试（167 个用例，覆盖信号时点、撮合、费用、指标、持仓收益、实时行情解析、配置持久化、GitHub 更新器）
 dotnet run --project tools/StockLab.SelfTest
 
 # 4) 联网实测各数据平台是否可用
