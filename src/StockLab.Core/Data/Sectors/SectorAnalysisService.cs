@@ -35,6 +35,8 @@ public sealed class SectorAnalysisService
 
     private static readonly string[] ListHosts =
     {
+        // 2026-12-31 实测：push2 会解析到失效节点（47.112.165.11 等），push2test CDN 稳定可用。
+        "https://push2test.eastmoney.com",
         "https://push2.eastmoney.com",
         "https://1.push2.eastmoney.com",
         "https://2.push2.eastmoney.com",
@@ -42,10 +44,17 @@ public sealed class SectorAnalysisService
         "https://7.push2.eastmoney.com",
     };
 
-    // 板块日线只有 push2his 返回真实历史；其它主机对 kline 返回空数组，不能当作备用源。
+    // push2test 同时提供板块日线；push2his 保留为备用。
     private static readonly string[] HistoryHosts =
     {
+        "https://push2test.eastmoney.com",
         "https://push2his.eastmoney.com",
+    };
+
+    // 用户关注度高的主题，优先纳入重点分析（仍会做完整 3 个月计算，不影响其它板块搜索查看）。
+    private static readonly string[] SeedKeywords =
+    {
+        "量子", "创新药", "CPO", "PCB", "光模块", "算力",
     };
 
     private readonly HttpClient _http;
@@ -102,8 +111,8 @@ public sealed class SectorAnalysisService
         var all = concepts.Concat(industries).ToList();
         foreach (var board in all) board.QuickScore = SectorAnalysisCalculator.QuickScore(board);
 
-        var focus = PickFocus(concepts, quickCount: 14, threeMonthCount: 4, dayCount: 2)
-            .Concat(PickFocus(industries, quickCount: 8, threeMonthCount: 3, dayCount: 1))
+        var focus = PickFocus(concepts, quickCount: 12, amountCount: 3, dayCount: 2)
+            .Concat(PickFocus(industries, quickCount: 8, amountCount: 2, dayCount: 1))
             .DistinctBy(b => b.Code)
             .ToList();
 
@@ -178,7 +187,7 @@ public sealed class SectorAnalysisService
     private static List<SectorBoardInfo> PickFocus(
         IReadOnlyList<SectorBoardInfo> boards,
         int quickCount,
-        int threeMonthCount,
+        int amountCount,
         int dayCount)
     {
         var selected = new List<SectorBoardInfo>();
@@ -192,8 +201,10 @@ public sealed class SectorAnalysisService
         }
 
         Add(boards.OrderByDescending(b => b.QuickScore), quickCount);
-        Add(boards.OrderByDescending(b => b.Change60d), threeMonthCount);
+        Add(boards.OrderByDescending(b => b.Amount), amountCount);
         Add(boards.OrderByDescending(b => b.ChangePercent), dayCount);
+        Add(boards.Where(b => SeedKeywords.Any(k => b.Name.Contains(k, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(b => b.QuickScore), 6);
         return selected;
     }
 
@@ -235,7 +246,8 @@ public sealed class SectorAnalysisService
 
     private async Task<IReadOnlyList<SectorLeaderStock>> FetchLeadersAsync(string boardCode, CancellationToken cancellationToken)
     {
-        var path = $"/api/qt/clist/get?pn=1&pz=6&po=1&np=1&fltt=2&invt=2&fid=f24&fs=b:{boardCode}+f:!50&fields={LeaderFields}";
+        // 测试节点不提供个股 f24（60 日涨幅），因此按今日涨幅取领涨龙头；界面不再把 f24=0 误当成 3 月涨幅。
+        var path = $"/api/qt/clist/get?pn=1&pz=8&po=1&np=1&fltt=2&invt=2&fid=f3&fs=b:{boardCode}+f:!50&fields={LeaderFields}";
         var json = await GetJsonAsync(path, historyHost: false, cancellationToken).ConfigureAwait(false);
         return json is null ? Array.Empty<SectorLeaderStock>() : ParseLeaders(json);
     }

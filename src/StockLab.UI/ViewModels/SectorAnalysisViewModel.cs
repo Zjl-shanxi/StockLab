@@ -436,7 +436,7 @@ public sealed class SectorAnalysisViewModel : ViewModelBase
         rows = SortKey switch
         {
             "m1" => rows.OrderByDescending(r => r.Metrics?.Return20d ?? double.MinValue),
-            "m3" => rows.OrderByDescending(r => r.Metrics?.Return60d ?? r.Board.Change60d / 100d),
+            "m3" => rows.OrderByDescending(r => r.Metrics?.Return60d ?? double.MinValue),
             "day" => rows.OrderByDescending(r => r.Board.ChangePercent),
             "fund" => rows.OrderByDescending(r => r.Board.MainNetInflow),
             _ => rows.OrderByDescending(r => r.TotalScore),
@@ -448,9 +448,10 @@ public sealed class SectorAnalysisViewModel : ViewModelBase
         foreach (var row in ordered.Take(MaxVisibleRows)) VisibleBoards.Add(row);
         var label = IsAllMode ? "全部板块（速览强度）" : "重点板块（完整强度）";
         var suffix = matched > MaxVisibleRows ? $"（仅显示前 {MaxVisibleRows} 个，共匹配 {matched} 个；可用搜索缩小范围）" : string.Empty;
+        var modeNote = IsAllMode ? "；速览分只按今日数据计算，点击板块后加载近 3 个月走势与完整强度" : "；未加载历史走势的板块点击后按需计算。";
         ListHintText = query.Length > 0
-            ? $"{label} · 搜索「{query}」命中 {matched} 个{suffix}"
-            : $"{label} · 共 {matched} 个{suffix}；未加载历史走势的板块点击后按需计算。";
+            ? $"{label} · 搜索「{query}」命中 {matched} 个{suffix}{modeNote}"
+            : $"{label} · 共 {matched} 个{suffix}{modeNote}";
         OnPropertyChanged(nameof(IsListEmpty));
     }
 
@@ -718,9 +719,9 @@ public sealed class SectorBoardRowVm : ViewModelBase
 
     public string ScoreCaption => HasTrend ? "综合强度" : "速览强度";
 
-    public string Return3MText => SectorFormat.Pct(_metrics?.Return60d ?? Board.Change60d / 100d);
+    public string Return3MText => _metrics is null ? "—" : SectorFormat.Pct(_metrics.Return60d);
 
-    public IBrush Return3MBrush => Palette.Tone(_metrics?.Return60d ?? Board.Change60d / 100d);
+    public IBrush Return3MBrush => _metrics is null ? Palette.Muted : Palette.Tone(_metrics.Return60d);
 
     public string Return1MText => _metrics is null ? "—" : SectorFormat.Pct(_metrics.Return20d);
 
@@ -751,7 +752,7 @@ public sealed class SectorBoardRowVm : ViewModelBase
     public IBrush SparklineBrush => Palette.Tone(_metrics?.Return60d ?? Board.Change60d / 100d);
 
     public string SummaryText => _metrics is null
-        ? "暂无 3 个月走势 · 点击查看详情"
+        ? "速览分按今日涨跌 / 主力资金 / 涨跌家数 / 换手计算 · 点击加载近 3 个月走势"
         : $"{_metrics.Stage} · {_metrics.Signal} · 最佳 20 日 {SectorFormat.Pct(_metrics.Best20Return)}（{_metrics.Best20Start:MM-dd}→{_metrics.Best20End:MM-dd}）";
 
     public bool IsSelected

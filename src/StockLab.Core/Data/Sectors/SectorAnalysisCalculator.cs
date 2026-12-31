@@ -23,13 +23,14 @@ public static class SectorAnalysisCalculator
     /// <summary>无需历史行情的速览强度（0-100），仅用于从数百个板块中挑出值得计算历史走势的重点板块。</summary>
     public static double QuickScore(SectorBoardInfo board)
     {
-        var momentum = 0.55d * Normalize(board.Change60d, -25d, 70d)
-                       + 0.25d * Normalize(board.ChangeYtd, -30d, 100d)
-                       + 0.20d * Normalize(board.ChangePercent, -6d, 8d);
+        // 只用当日可验证的字段（涨跌幅 / 领涨股 / 主力净流入 / 涨跌家数 / 换手）。
+        // 东方财富测试节点的 f24/f25 并不可信（实测与板块日线不一致），不能用于筛选或展示。
+        var day = Normalize(board.ChangePercent, -6d, 8d);
+        var leader = Normalize(board.LeaderChangePercent, -5d, 15d);
         var funds = Normalize(board.MainNetRatio, -0.10d, 0.10d);
         var breadth = Math.Clamp(board.UpRatio, 0d, 1d) * 100d;
         var activity = Normalize(board.TurnoverRate, 0d, 10d);
-        return Math.Clamp(0.50d * momentum + 0.20d * funds + 0.18d * breadth + 0.12d * activity, 0d, 100d);
+        return Math.Clamp(0.35d * day + 0.15d * leader + 0.20d * funds + 0.20d * breadth + 0.10d * activity, 0d, 100d);
     }
 
     public static SectorAnalysisMetrics Compute(

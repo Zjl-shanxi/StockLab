@@ -143,6 +143,17 @@ public sealed class SectorAnalysisTests
         Assert.True(SectorAnalysisCalculator.QuickScore(strong) > SectorAnalysisCalculator.QuickScore(weak) + 20d);
     }
 
+    [Fact]
+    public void QuickScore_ShouldNotDependOnUnreliableSixtyDayListFields()
+    {
+        // 东方财富测试节点的 f24/f25 与板块日线不一致；速览分只能使用当日字段，避免把错误的中期涨幅当成强度。
+        var a = CreateBoard();
+        var b = CreateBoard();
+        b.Change60d = 88d;
+        b.ChangeYtd = -66d;
+        Assert.Equal(SectorAnalysisCalculator.QuickScore(a), SectorAnalysisCalculator.QuickScore(b), 6);
+    }
+
     private static SectorBoardInfo CreateBoard() => new()
     {
         Code = "BK0001",

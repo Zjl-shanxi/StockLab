@@ -205,7 +205,7 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushText}" Text="领涨龙头（按近 3 个月涨幅排序）" />
+                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushText}" Text="领涨龙头（今日涨幅居前的成分股）" />
                             <ItemsControl ItemsSource="{Binding DetailLeaders}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:SectorLeaderRowVm">
@@ -214,14 +214,14 @@
                                                 <TextBlock FontSize="11.5" Foreground="{DynamicResource BrushText}" Text="{Binding Name}" />
                                                 <TextBlock FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextMuted}" Text="{Binding Code}" />
                                             </StackPanel>
-                                            <TextBlock Grid.Column="1" FontSize="11.5" FontFamily="{DynamicResource FontNumber}" Foreground="{Binding Return60Brush}" Text="{Binding Return60Text}" />
+                                            <TextBlock Grid.Column="1" FontSize="11" FontFamily="{DynamicResource FontNumber}" Foreground="{Binding InflowBrush}" Text="{Binding InflowText}" />
                                             <TextBlock Grid.Column="2" FontSize="11.5" FontFamily="{DynamicResource FontNumber}" Foreground="{Binding ChangeBrush}" Text="{Binding ChangeText}" />
                                         </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <TextBlock Classes="FieldHint" IsVisible="{Binding HasNoLeaders}" Text="暂无成分股 / 龙头数据（接口可能限流，稍后刷新重试）。" TextWrapping="Wrap" />
-                            <TextBlock Classes="FieldHint" Text="强度口径：动量 30% + 趋势 20% + 相对沪深300 15% + 资金 15% + 广度 10% + 活跃度 10% − 回撤/波动风险扣分（0-12）。板块历史走势为东方财富板块指数日线，仅供研究参考，不构成投资建议。" TextWrapping="Wrap" />
+                            <TextBlock Classes="FieldHint" Text="强度口径：动量 30% + 趋势 20% + 相对沪深300 15% + 资金 15% + 广度 10% + 活跃度 10% − 回撤/波动风险扣分（0-12）。速览强度只用当日涨跌 / 主力资金 / 涨跌家数 / 换手；点击板块后按近 3 个月日线计算完整强度。板块历史走势为东方财富板块指数日线，仅供研究参考，不构成投资建议。" TextWrapping="Wrap" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
