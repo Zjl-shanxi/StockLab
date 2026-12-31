@@ -60,7 +60,7 @@
   - **Snapshot 在 `window.Show()` 后必须 `window.SetContent(new MainView { DataContext = viewModel })`**，否则只截到启动占位。
   - `page=ladder` 在 SetContent 之后切换（见 Program.cs）。
   - 手机宽度用 420，并会把 window.MinWidth 调小才走 mobile 布局（Snapshot 已处理）。
-- 桌面发布（R2R）：`powershell -File scripts\build-desktop.ps1` → `artifacts\desktop-win-x64\`。
+- **每次需求改动完成后必须重新发布桌面产物**：`powershell -File scripts\build-desktop.ps1`（或 `dotnet publish … -o artifacts\desktop-win-x64`）→ `artifacts\desktop-win-x64\`。任务栏快捷方式指向该目录，不重发则用户运行的仍是旧版本；脚本会检查 publish 退出码，失败必须报告。
   任务栏快捷方式 `JaSeq 持仓统筹.lnk` 已指向该 Release exe（不是 bin\Debug）。
 - 安卓发布：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-android-release.ps1` → `dist\JaSeq 持仓统筹.apk`（约 77 MB，个人自签）。
   模拟器：AVD `probe34`，`D:\Android\Sdk\platform-tools\adb.exe`，`adb install -r` 前先把 apk 复制到不带中文的路径（如 `D:\Android\apk\x.apk`）。
