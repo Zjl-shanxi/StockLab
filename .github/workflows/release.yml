@@ -295,9 +295,11 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             if (([string]$existingDraft).Trim() -eq 'true') {
               Write-Host "Removing leftover draft release $tag"
-              # 只有未发布的 draft 可以清理；连对应 tag 一起删，重跑会在当前提交重新创建。
-              & gh release delete $tag --yes --cleanup-tag=true
+              # 只有未发布的 draft 可以清理；先删 draft，再尽力清理可能残留的 tag。
+              # 失败在资产上传阶段的 draft 可能尚未创建 tag，--cleanup-tag=true 会因 422 让重跑再次失败。
+              & gh release delete $tag --yes
               if ($LASTEXITCODE -ne 0) { throw "Could not delete leftover draft release $tag" }
+              & gh api --method DELETE "repos/$($env:GITHUB_REPOSITORY)/git/refs/tags/$tag" 2>$null | Out-Null
             }
             else {
               throw "Release $tag is already published. Bump the version and push a new tag instead."
@@ -319,14 +321,34 @@ jobs:
           $notesPath = Join-Path $stageRoot 'release-notes.md'
 
           # Draft keeps latest/download/latest.json consistent: only full assets become visible on publish.
-          $createArgs = @('release', 'create', $tag)
-          $createArgs += $assetPaths
-          $createArgs += @('--draft', '--title', "JaSeq StockLab $tag - PC + Android", '--notes-file', $notesPath, '--target', $env:GITHUB_SHA)
+          $createArgs = @('release', 'create', $tag, '--draft', '--title', "JaSeq StockLab $tag - PC + Android", '--notes-file', $notesPath, '--target', $env:GITHUB_SHA)
           & gh @createArgs
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed for $tag" }
 
-          & gh release edit $tag --draft=false --latest
-          if ($LASTEXITCODE -ne 0) { throw "gh release edit failed for $tag; the release remains a draft." }
+          # 资产逐个上传并重试：74MB 的 Windows 包在 runner 到 uploads.github.com 偶发 HTTP 408 上传超时，
+          # 直接一次 gh release create 传全部资产会整个失败。--clobber 允许重试时覆盖半成品资产。
+          foreach ($path in $assetPaths) {
+            $name = Split-Path -Leaf $path
+            $uploaded = $false
+            for ($attempt = 1; $attempt -le 4; $attempt++) {
+              $PSNativeCommandUseErrorActionPreference = $false
+              & gh release upload $tag $path --clobber
+              if ($LASTEXITCODE -eq 0) { $uploaded = $true; break }
+              Write-Host "Upload failed for $name (attempt $attempt); retrying in $($attempt * 5)s..."
+              Start-Sleep -Seconds ($attempt * 5)
+            }
+            if (-not $uploaded) { throw "gh release upload failed for $name" }
+          }
+
+          $published = $false
+          for ($attempt = 1; $attempt -le 4; $attempt++) {
+            $PSNativeCommandUseErrorActionPreference = $false
+            & gh release edit $tag --draft=false --latest
+            if ($LASTEXITCODE -eq 0) { $published = $true; break }
+            Write-Host "Release publish failed (attempt $attempt); retrying..."
+            Start-Sleep -Seconds ($attempt * 5)
+          }
+          if (-not $published) { throw "gh release edit failed for $tag; the release remains a draft." }
 
           Write-Host "Released $tag with PC and Android assets"
           Write-Host "PC: $pcName; Android: $apkName; checksums + latest.json attached"
