@@ -115,6 +115,23 @@ if (args.Any(a => string.Equals(a, "page=backtest", StringComparison.OrdinalIgno
     viewModel.ShowBacktestCommand.Execute(null);
 }
 
+if (args.Any(a => string.Equals(a, "page=sector", StringComparison.OrdinalIgnoreCase)))
+{
+    var sectorDemo = args.Any(a => a.StartsWith("sector=", StringComparison.OrdinalIgnoreCase));
+    viewModel.Sector.AutoLoadEnabled = !sectorDemo;
+    viewModel.ShowSectorCommand.Execute(null);
+    if (sectorDemo)
+    {
+        viewModel.Sector.LoadDemoData();
+        if (args.Any(a => string.Equals(a, "sector=detail", StringComparison.OrdinalIgnoreCase)))
+        {
+            var selectTask = viewModel.Sector.SelectBoardAsync(viewModel.Sector.VisibleBoards[0]);
+            PumpUntil(() => selectTask.IsCompleted, 5000);
+            selectTask.GetAwaiter().GetResult();
+        }
+    }
+}
+
 if (theme == "toggle")
 {
     viewModel.Portfolio.ToggleThemeCommand.Execute(null);

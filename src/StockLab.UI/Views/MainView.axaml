@@ -123,6 +123,9 @@
                     <lumina:LuminaNavigationItem Name="backtest"
                                                   Header="回测分析"
                                                   Icon="{StaticResource NavIconBacktest}" />
+                    <lumina:LuminaNavigationItem Name="sector"
+                                                  Header="板块分析"
+                                                  Icon="{StaticResource NavIconSector}" />
                     <lumina:LuminaNavigationItem Name="ladder"
                                                   Header="连板天梯"
                                                   Icon="{StaticResource NavIconLadder}" />
@@ -1014,6 +1017,9 @@
 
         <!--  设置页  -->
         <Panel x:Name="SettingsPageHost" IsVisible="{Binding IsSettingsPage}" />
+
+        <!--  板块强度分析  -->
+        <Panel x:Name="SectorAnalysisHost" IsVisible="{Binding IsSectorPage}" />
 
         <!--  连板天梯：移动端单列 / 桌面端海报  -->
         <Panel x:Name="MobileLadderHost" IsVisible="{Binding IsMobileLadder}" />

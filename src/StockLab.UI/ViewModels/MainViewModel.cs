@@ -36,6 +36,9 @@ public enum AppPage
 
     /// <summary>连板天梯（放大页）。</summary>
     Ladder = 3,
+
+    /// <summary>板块强度分析（概念 / 行业近 3 个月趋势）。</summary>
+    Sector = 4,
 }
 
 /// <summary>
@@ -189,6 +192,7 @@ public class MainViewModel : ViewModelBase
             SetPage(AppPage.Ladder);
             _ = Portfolio.RefreshLimitUpAsync();
         });
+        ShowSectorCommand = new RelayCommand(_ => SetPage(AppPage.Sector));
         ToggleThemeCommand = new RelayCommand(_ => ToggleTheme());
         Settings = new SettingsViewModel(
             () => new AppSettings
@@ -211,6 +215,7 @@ public class MainViewModel : ViewModelBase
             },
             ids => Portfolio.SetRealtimePriority(ids));
 
+        Sector = new SectorAnalysisViewModel();
         Portfolio = new PortfolioViewModel(() => SelectedSource, RequestSave, () => SettingsDirectory, _market);
         Portfolio.HoldingsChanged += (_, _) => SyncWatchlistFromHoldings(dropLegacyDefaults: false);
         // 顶栏 / 持仓页切换主题或系统深浅色变化时，同步设置页的选中态与文案。
@@ -291,6 +296,12 @@ public class MainViewModel : ViewModelBase
 
     /// <summary>切换到「连板天梯」页。</summary>
     public RelayCommand ShowLadderCommand { get; }
+
+    /// <summary>板块强度分析页命令。</summary>
+    public RelayCommand ShowSectorCommand { get; }
+
+    /// <summary>板块分析页视图模型（首次打开时按需加载）。</summary>
+    public SectorAnalysisViewModel Sector { get; }
 
     /// <summary>切换白天 / 黑夜主题。</summary>
     public RelayCommand ToggleThemeCommand { get; }
@@ -373,6 +384,8 @@ public class MainViewModel : ViewModelBase
 
     public bool IsLadderPage => _activePage == AppPage.Ladder;
 
+    public bool IsSectorPage => _activePage == AppPage.Sector;
+
     /// <summary>回测页是否已有结果。</summary>
     public bool HasResult => !string.IsNullOrEmpty(ResultCode);
 
@@ -385,6 +398,7 @@ public class MainViewModel : ViewModelBase
         {
             AppPage.Backtest => "backtest",
             AppPage.Ladder => "ladder",
+            AppPage.Sector => "sector",
             AppPage.Settings => "settings",
             _ => "portfolio",
         };
@@ -410,6 +424,9 @@ public class MainViewModel : ViewModelBase
                         ShowLadderCommand.Execute(null);
                     }
                     break;
+                case "sector":
+                    SetPage(AppPage.Sector);
+                    break;
                 case "settings":
                     SetPage(AppPage.Settings);
                     break;
@@ -425,6 +442,7 @@ public class MainViewModel : ViewModelBase
     {
         AppPage.Backtest => "回测分析",
         AppPage.Ladder => "连板天梯",
+        AppPage.Sector => "板块分析",
         AppPage.Settings => "设置",
         _ => "持仓总览",
     };
@@ -434,6 +452,7 @@ public class MainViewModel : ViewModelBase
     {
         AppPage.Backtest => "偏离率与均线策略研究",
         AppPage.Ladder => "涨停复盘 · 连板梯队 · 昨日对照",
+        AppPage.Sector => "概念与行业板块 · 近 3 个月趋势 · 强度评分 · 领涨龙头",
         AppPage.Settings => "行情源、外观与数据管理",
         _ => "持仓、盈亏与盘中监测",
     };
@@ -446,10 +465,15 @@ public class MainViewModel : ViewModelBase
         }
 
         _activePage = page;
-        OnPropertyChanged(nameof(IsPortfolioPage), nameof(IsBacktestPage), nameof(IsSettingsPage), nameof(IsLadderPage),
+        OnPropertyChanged(nameof(IsPortfolioPage), nameof(IsBacktestPage), nameof(IsSettingsPage), nameof(IsLadderPage), nameof(IsSectorPage),
             nameof(NavigationKey), nameof(PageTitle), nameof(PageSubtitle),
             nameof(IsMobilePortfolio), nameof(IsDesktopPortfolio),
             nameof(IsMobileLadder), nameof(IsDesktopLadder));
+
+        if (page == AppPage.Sector)
+        {
+            _ = Sector.EnsureLoadedAsync();
+        }
 
         if (page == AppPage.Backtest && !HasResult)
         {

@@ -360,7 +360,10 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
         }
     }
 
-    /// <summary>流式下载并用 latest.json 的大小与 SHA-256 校验；失败抛 UpdateFailureException。</summary>
+    /// <summary>
+    /// 下载安装包并用 latest.json 的大小与 SHA-256 校验。
+    /// 支持 HTTP Range 断点续传、多连接分段下载与自动重试；网络中断时保留 .part 分片供下次继续。失败抛 UpdateFailureException。
+    /// </summary>
     private async Task DownloadAndVerifyAssetAsync(
         UpdateInfo update,
         string downloadUrl,
@@ -370,39 +373,494 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
     {
         progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, 0, update.Asset.Size));
 
-        using (var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl))
+        // 完整文件已经存在且校验通过（例如上次解压前进程退出）：直接复用，不再重新下载。
+        if (File.Exists(packagePath) &&
+            new FileInfo(packagePath).Length == update.Asset.Size &&
+            await MatchesExpectedHashAsync(packagePath, update.Asset.Sha256, cancellationToken).ConfigureAwait(false))
         {
-            request.Headers.UserAgent.ParseAdd("StockLab-Updater/" + _currentVersion);
-            using var response = await _http
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                .ConfigureAwait(false);
+            progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, update.Asset.Size, update.Asset.Size));
+            progress?.Report(new UpdateProgress(UpdateProgressStage.Verifying, update.Asset.Size, update.Asset.Size));
+            return;
+        }
 
-            if (!response.IsSuccessStatusCode)
+        if (File.Exists(packagePath))
+        {
+            TryDeleteFile(packagePath);
+        }
+
+        var useRange = await ProbeRangeAsync(downloadUrl, cancellationToken).ConfigureAwait(false);
+
+        // 最多两次完整尝试：断点拼出的文件 SHA-256 不一致时丢弃分片、从头重下一次。
+        for (var fullAttempt = 0; fullAttempt < 2; fullAttempt++)
+        {
+            if (useRange)
             {
-                throw new UpdateFailureException(DescribeAssetHttpFailure(response.StatusCode));
+                try
+                {
+                    var state = ReadOrCreateDownloadState(update, packagePath);
+                    await DownloadChunksAsync(update, downloadUrl, packagePath, state, progress, cancellationToken)
+                        .ConfigureAwait(false);
+                    await MergeChunksAsync(packagePath, state, cancellationToken).ConfigureAwait(false);
+                }
+                catch (RangeNotSupportedException)
+                {
+                    // 探测时支持 Range、真正下载却返回 200：退回单流重新下载，避免把整包内容追加进分片。
+                    useRange = false;
+                    CleanupDownloadFiles(packagePath);
+                    TryDeleteFile(packagePath);
+                    await DownloadSingleStreamAsync(update, downloadUrl, packagePath, progress, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+            else
+            {
+                await DownloadSingleStreamAsync(update, downloadUrl, packagePath, progress, cancellationToken)
+                    .ConfigureAwait(false);
             }
 
-            await using var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            await using (var output = new FileStream(
-                             packagePath,
-                             FileMode.CreateNew,
-                             FileAccess.Write,
-                             FileShare.None,
-                             81920,
-                             FileOptions.Asynchronous | FileOptions.SequentialScan))
+            var downloadedLength = new FileInfo(packagePath).Length;
+            if (downloadedLength != update.Asset.Size)
             {
+                if (useRange) CleanupDownloadFiles(packagePath);
+                TryDeleteFile(packagePath);
+                throw new UpdateFailureException(
+                    $"安装包大小与发布清单不一致（应为 {update.Asset.Size} 字节，实际 {downloadedLength} 字节）。");
+            }
+
+            progress?.Report(new UpdateProgress(UpdateProgressStage.Verifying, update.Asset.Size, update.Asset.Size));
+            if (await MatchesExpectedHashAsync(packagePath, update.Asset.Sha256, cancellationToken).ConfigureAwait(false))
+            {
+                if (useRange) CleanupDownloadFiles(packagePath);
+                return;
+            }
+
+            TryDeleteFile(packagePath);
+            if (useRange) CleanupDownloadFiles(packagePath);
+            if (fullAttempt == 0)
+            {
+                progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, 0, update.Asset.Size));
+                continue;
+            }
+
+            throw new UpdateFailureException("安装包校验失败（SHA-256 不一致），已丢弃下载文件。");
+        }
+    }
+
+    private const int StallTimeoutSeconds = 25;
+
+    private const int ChunkDownloadAttempts = 5;
+
+    /// <summary>下载进度按分片共享；写入用锁保护（分片并发），比例限制在 0-100。</summary>
+    private static void ReportChunkProgress(IProgress<UpdateProgress>? progress, DownloadProgressState state)
+    {
+        long downloaded;
+        lock (state)
+        {
+            var now = Environment.TickCount64;
+            downloaded = Math.Min(state.Downloaded, state.Total);
+            var percent = state.Total > 0 ? (int)(downloaded * 100L / state.Total) : 0;
+            if (now - state.LastReportAt < 160 && percent != 100) return;
+            state.LastReportAt = now;
+        }
+
+        progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, downloaded, state.Total));
+    }
+
+    /// <summary>探测下载源是否支持 HTTP Range；不支持时退回单流下载。</summary>
+    private async Task<bool> ProbeRangeAsync(string downloadUrl, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
+                request.Headers.UserAgent.ParseAdd("StockLab-Updater/" + _currentVersion);
+                request.Headers.Range = new RangeHeaderValue(0, 0);
+                using var response = await SendWithHeaderTimeoutAsync(request, cancellationToken).ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.PartialContent)
+                {
+                    var range = response.Content.Headers.ContentRange;
+                    return range is not null && range.From == 0 && range.To == 0 && range.Length > 0;
+                }
+
+                if (response.StatusCode == HttpStatusCode.OK)
+                {
+                    return false;
+                }
+
+                if ((int)response.StatusCode < 500)
+                {
+                    return false;
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // 探测失败按不支持 Range 处理；随后的单流下载会给出更准确的错误信息。
+            }
+
+            if (attempt == 0)
+            {
+                await Task.Delay(350, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return false;
+    }
+
+    private async Task<HttpResponseMessage> SendWithHeaderTimeoutAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        using var headerTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        headerTimeout.CancelAfter(TimeSpan.FromSeconds(30));
+        return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, headerTimeout.Token).ConfigureAwait(false);
+    }
+
+    private static int SelectChunkCount(long totalSize) =>
+        totalSize >= 16L * 1024 * 1024 ? 4 : totalSize >= 4L * 1024 * 1024 ? 2 : 1;
+
+    private static long ChunkSize(long totalSize, int chunkCount) =>
+        (totalSize + chunkCount - 1) / chunkCount;
+
+    private static long ChunkLength(long totalSize, long chunkSize, int index)
+    {
+        var start = index * chunkSize;
+        return Math.Max(0L, Math.Min(totalSize, start + chunkSize) - start);
+    }
+
+    private static string PartPath(string packagePath, int index) => packagePath + ".part" + index;
+
+    private static string PartStatePath(string packagePath) => packagePath + ".parts.json";
+
+    private static bool ValidatePartFiles(string packagePath, long totalSize, int chunkCount)
+    {
+        var chunkSize = ChunkSize(totalSize, chunkCount);
+        for (var i = 0; i < chunkCount; i++)
+        {
+            var part = PartPath(packagePath, i);
+            if (File.Exists(part) && new FileInfo(part).Length > ChunkLength(totalSize, chunkSize, i))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>读取断点状态；SHA / 大小 / 分片数不匹配或分片损坏时清空重建。</summary>
+    private static DownloadState ReadOrCreateDownloadState(UpdateInfo update, string packagePath)
+    {
+        var expectedChunks = SelectChunkCount(update.Asset.Size);
+        var statePath = PartStatePath(packagePath);
+        try
+        {
+            if (File.Exists(statePath))
+            {
+                var loaded = JsonSerializer.Deserialize<DownloadState>(File.ReadAllText(statePath), JsonOptions);
+                if (loaded is not null &&
+                    loaded.TotalSize == update.Asset.Size &&
+                    loaded.ChunkCount == expectedChunks &&
+                    string.Equals(loaded.Sha256, update.Asset.Sha256.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                    ValidatePartFiles(packagePath, update.Asset.Size, loaded.ChunkCount))
+                {
+                    return loaded;
+                }
+            }
+        }
+        catch
+        {
+            // 状态文件损坏时重建
+        }
+
+        CleanupDownloadFiles(packagePath);
+        var state = new DownloadState
+        {
+            Sha256 = update.Asset.Sha256.Trim(),
+            TotalSize = update.Asset.Size,
+            ChunkCount = expectedChunks,
+        };
+        try
+        {
+            File.WriteAllText(statePath, JsonSerializer.Serialize(state, JsonOptions));
+        }
+        catch
+        {
+            // 状态写不了仍可在本次内存里继续下载；只是下次无法恢复。
+        }
+
+        return state;
+    }
+
+    private static void CleanupDownloadFiles(string packagePath)
+    {
+        TryDeleteFile(PartStatePath(packagePath));
+        var directory = Path.GetDirectoryName(packagePath);
+        if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
+        {
+            return;
+        }
+
+        var prefix = Path.GetFileName(packagePath) + ".part";
+        foreach (var file in Directory.EnumerateFiles(directory, prefix + "*"))
+        {
+            TryDeleteFile(file);
+        }
+    }
+
+    /// <summary>按分片并发下载；失败时保留分片，下一次调用从各分片已有长度继续。</summary>
+    private async Task DownloadChunksAsync(
+        UpdateInfo update,
+        string downloadUrl,
+        string packagePath,
+        DownloadState state,
+        IProgress<UpdateProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var total = update.Asset.Size;
+        var chunkSize = ChunkSize(total, state.ChunkCount);
+        long existing = 0;
+        for (var i = 0; i < state.ChunkCount; i++)
+        {
+            var part = PartPath(packagePath, i);
+            if (File.Exists(part)) existing += new FileInfo(part).Length;
+        }
+
+        var progressState = new DownloadProgressState
+        {
+            Total = total,
+            Downloaded = Math.Min(existing, total),
+        };
+        progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, progressState.Downloaded, total));
+
+        using var runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var tasks = new List<Task>(state.ChunkCount);
+        for (var i = 0; i < state.ChunkCount; i++)
+        {
+            var start = i * chunkSize;
+            var length = ChunkLength(total, chunkSize, i);
+            if (length <= 0) continue;
+            tasks.Add(DownloadChunkAsync(update, downloadUrl, packagePath, i, start, start + length - 1,
+                progressState, progress, runCts.Token, cancellationToken));
+        }
+
+        Exception? failure = null;
+        try
+        {
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+        }
+
+        if (failure is not null)
+        {
+            runCts.Cancel();
+            try
+            {
+                await Task.WhenAll(tasks).ConfigureAwait(false);
+            }
+            catch
+            {
+                // 已记录第一个失败原因，其余任务的取消异常忽略。
+            }
+
+            if (failure is RangeNotSupportedException)
+            {
+                throw new RangeNotSupportedException();
+            }
+
+            throw failure;
+        }
+
+        progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, total, total));
+    }
+
+    private async Task DownloadChunkAsync(
+        UpdateInfo update,
+        string downloadUrl,
+        string packagePath,
+        int index,
+        long start,
+        long end,
+        DownloadProgressState progressState,
+        IProgress<UpdateProgress>? progress,
+        CancellationToken runToken,
+        CancellationToken callerToken)
+    {
+        var partPath = PartPath(packagePath, index);
+        var chunkLength = end - start + 1;
+        var downloaded = File.Exists(partPath) ? new FileInfo(partPath).Length : 0;
+        if (downloaded > chunkLength)
+        {
+            TryDeleteFile(partPath);
+            downloaded = 0;
+        }
+
+        Exception? lastError = null;
+        for (var attempt = 0; attempt < ChunkDownloadAttempts; attempt++)
+        {
+            if (downloaded >= chunkLength) return;
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
+                request.Headers.UserAgent.ParseAdd("StockLab-Updater/" + _currentVersion);
+                request.Headers.Range = new RangeHeaderValue(start + downloaded, end);
+                using var response = await SendWithHeaderTimeoutAsync(request, runToken).ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.PartialContent)
+                {
+                    var range = response.Content.Headers.ContentRange;
+                    if (range is null || range.From != start + downloaded || range.To != end ||
+                        range.Length is not > 0 || range.Length != update.Asset.Size)
+                    {
+                        throw new UpdateFailureException("下载服务器返回的分段范围与发布清单不一致，已停止下载。");
+                    }
+                }
+                else if (response.StatusCode == HttpStatusCode.OK)
+                {
+                    throw new RangeNotSupportedException();
+                }
+                else
+                {
+                    throw new UpdateFailureException(DescribeAssetHttpFailure(response.StatusCode));
+                }
+
+                await using var input = await response.Content.ReadAsStreamAsync(runToken).ConfigureAwait(false);
+                await using var output = new FileStream(
+                    partPath,
+                    FileMode.OpenOrCreate,
+                    FileAccess.Write,
+                    FileShare.None,
+                    81920,
+                    FileOptions.Asynchronous | FileOptions.SequentialScan);
+                output.SetLength(downloaded);
+                output.Position = downloaded;
+                var buffer = new byte[81920];
+                while (downloaded < chunkLength)
+                {
+                    int read;
+                    using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(runToken))
+                    {
+                        readCts.CancelAfter(TimeSpan.FromSeconds(StallTimeoutSeconds));
+                        read = await input.ReadAsync(
+                            buffer.AsMemory(0, (int)Math.Min(buffer.Length, chunkLength - downloaded)),
+                            readCts.Token).ConfigureAwait(false);
+                    }
+
+                    if (read <= 0) break;
+                    await output.WriteAsync(buffer.AsMemory(0, read), runToken).ConfigureAwait(false);
+                    downloaded += read;
+                    lock (progressState)
+                    {
+                        progressState.Downloaded += read;
+                    }
+                    ReportChunkProgress(progress, progressState);
+                }
+
+                await output.FlushAsync(runToken).ConfigureAwait(false);
+                if (downloaded >= chunkLength) return;
+                throw new IOException("连接提前断开");
+            }
+            catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (RangeNotSupportedException)
+            {
+                throw;
+            }
+            catch (UpdateFailureException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                lastError = ex;
+                if (attempt == ChunkDownloadAttempts - 1) break;
+                await Task.Delay(TimeSpan.FromMilliseconds(350 * (1 << Math.Min(attempt, 4))), runToken).ConfigureAwait(false);
+                downloaded = File.Exists(partPath) ? new FileInfo(partPath).Length : 0;
+                if (downloaded > chunkLength) downloaded = 0;
+            }
+        }
+
+        throw new UpdateFailureException(
+            $"下载中断（{Shorten(lastError?.Message ?? "网络错误")}），已保留断点，下次点击可继续。");
+    }
+
+    private async Task MergeChunksAsync(string packagePath, DownloadState state, CancellationToken cancellationToken)
+    {
+        await using var output = new FileStream(
+            packagePath,
+            FileMode.Create,
+            FileAccess.Write,
+            FileShare.None,
+            81920,
+            FileOptions.Asynchronous);
+        for (var i = 0; i < state.ChunkCount; i++)
+        {
+            var part = PartPath(packagePath, i);
+            if (!File.Exists(part))
+            {
+                throw new UpdateFailureException("下载分片不完整，请重新下载更新。");
+            }
+
+            await using var input = new FileStream(
+                part,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                81920,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+            await input.CopyToAsync(output, 81920, cancellationToken).ConfigureAwait(false);
+        }
+
+        await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task DownloadSingleStreamAsync(
+        UpdateInfo update,
+        string downloadUrl,
+        string packagePath,
+        IProgress<UpdateProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        Exception? lastError = null;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
+                request.Headers.UserAgent.ParseAdd("StockLab-Updater/" + _currentVersion);
+                using var response = await SendWithHeaderTimeoutAsync(request, cancellationToken).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw new UpdateFailureException(DescribeAssetHttpFailure(response.StatusCode));
+                }
+
+                await using var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                await using var output = new FileStream(
+                    packagePath,
+                    FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.None,
+                    81920,
+                    FileOptions.Asynchronous | FileOptions.SequentialScan);
                 var buffer = new byte[81920];
                 long received = 0;
                 var lastPercent = -1;
                 var lastAt = 0L;
                 while (true)
                 {
-                    var read = await input.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
-                    if (read <= 0)
+                    int read;
+                    using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
                     {
-                        break;
+                        readCts.CancelAfter(TimeSpan.FromSeconds(StallTimeoutSeconds));
+                        read = await input.ReadAsync(buffer.AsMemory(), readCts.Token).ConfigureAwait(false);
                     }
 
+                    if (read <= 0) break;
                     received += read;
                     if (received > update.Asset.Size)
                     {
@@ -410,7 +868,6 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
                     }
 
                     await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-
                     var percent = (int)Math.Min(100L, received * 100L / update.Asset.Size);
                     var now = Environment.TickCount64;
                     if (percent != lastPercent && (now - lastAt >= 160 || percent == 100))
@@ -422,46 +879,61 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
                 }
 
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+                if (received != update.Asset.Size)
+                {
+                    throw new IOException($"安装包大小与发布清单不一致（应为 {update.Asset.Size} 字节，实际 {received} 字节）。");
+                }
+
                 progress?.Report(new UpdateProgress(UpdateProgressStage.Downloading, received, update.Asset.Size));
+                return;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                TryDeleteFile(packagePath);
+                throw;
+            }
+            catch (UpdateFailureException)
+            {
+                TryDeleteFile(packagePath);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                lastError = ex;
+                TryDeleteFile(packagePath);
+                if (attempt == 2) break;
+                await Task.Delay(TimeSpan.FromMilliseconds(400 * (1 << attempt)), cancellationToken).ConfigureAwait(false);
             }
         }
 
-        var downloadedLength = new FileInfo(packagePath).Length;
-        if (downloadedLength != update.Asset.Size)
-        {
-            throw new UpdateFailureException(
-                $"安装包大小与发布清单不一致（应为 {update.Asset.Size} 字节，实际 {downloadedLength} 字节）。");
-        }
+        throw new UpdateFailureException("下载更新失败：" + Shorten(lastError?.Message ?? "网络错误"));
+    }
 
-        progress?.Report(new UpdateProgress(UpdateProgressStage.Verifying, update.Asset.Size, update.Asset.Size));
-
-        byte[] actualHash;
-        await using (var packageStream = new FileStream(
-                         packagePath,
-                         FileMode.Open,
-                         FileAccess.Read,
-                         FileShare.Read,
-                         81920,
-                         FileOptions.Asynchronous | FileOptions.SequentialScan))
-        {
-            actualHash = await SHA256.HashDataAsync(packageStream, cancellationToken).ConfigureAwait(false);
-        }
-
+    private static async Task<bool> MatchesExpectedHashAsync(string path, string expectedHex, CancellationToken cancellationToken)
+    {
         byte[] expectedHash;
         try
         {
-            expectedHash = Convert.FromHexString(update.Asset.Sha256.Trim());
+            expectedHash = Convert.FromHexString(expectedHex.Trim());
         }
         catch (FormatException)
         {
             throw new UpdateFailureException("发布清单中的 SHA-256 不合法。");
         }
 
-        if (expectedHash.Length != actualHash.Length ||
-            !CryptographicOperations.FixedTimeEquals(expectedHash, actualHash))
+        byte[] actualHash;
+        await using (var stream = new FileStream(
+                         path,
+                         FileMode.Open,
+                         FileAccess.Read,
+                         FileShare.Read,
+                         81920,
+                         FileOptions.Asynchronous | FileOptions.SequentialScan))
         {
-            throw new UpdateFailureException("安装包校验失败（SHA-256 不一致），已丢弃下载文件。");
+            actualHash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
         }
+
+        return expectedHash.Length == actualHash.Length && CryptographicOperations.FixedTimeEquals(expectedHash, actualHash);
     }
 
     /// <summary>
@@ -505,8 +977,8 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
             }
 
             Directory.CreateDirectory(directory);
-            TryDeleteFile(fullPath);
 
+            // 不再在开始时删除目标文件或 .part 分片：下载器会校验完整文件并复用/续传已有分片。
             await DownloadAndVerifyAssetAsync(update, downloadUrl, fullPath, progress, cancellationToken)
                 .ConfigureAwait(false);
 
@@ -520,22 +992,20 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            TryDeleteFile(fullPath);
-            return PreparationFailed("已取消更新。");
+            // 保留分片：用户取消或应用被杀后，下一次点击可断点续传。
+            return PreparationFailed("已取消更新（已保存下载进度，下次可继续）。");
         }
         catch (UpdateFailureException ex)
         {
-            TryDeleteFile(fullPath);
+            // 校验失败 / 数据损坏由下载器清理；网络中断则保留 .part 分片等待续传。
             return PreparationFailed(ex.Message);
         }
         catch (HttpRequestException ex)
         {
-            TryDeleteFile(fullPath);
             return PreparationFailed("下载更新失败：" + Shorten(ex.Message));
         }
         catch (Exception ex)
         {
-            TryDeleteFile(fullPath);
             return PreparationFailed("准备更新失败：" + Shorten(ex.Message));
         }
     }
@@ -1074,5 +1544,29 @@ public sealed class GitHubReleasesUpdater : IAppUpdateService, IDisposable
         public UpdateFailureException(string message) : base(message)
         {
         }
+    }
+
+    /// <summary>断点下载状态（与 .partN 分片同目录存放）。</summary>
+    private sealed class DownloadState
+    {
+        public string Sha256 { get; set; } = string.Empty;
+
+        public long TotalSize { get; set; }
+
+        public int ChunkCount { get; set; }
+    }
+
+    private sealed class DownloadProgressState
+    {
+        public long Downloaded;
+
+        public long Total;
+
+        public long LastReportAt;
+    }
+
+    /// <summary>服务器对 Range 请求返回 200（忽略分段）：退回单流下载。</summary>
+    private sealed class RangeNotSupportedException : Exception
+    {
     }
 }

@@ -29,7 +29,7 @@
 **只有获得当次明确授权后，才执行“发布更新清单”（默认同时发布 PC 与 Android；用户明确限定范围时按用户范围）：**
 
 1. 确认要发布的提交与新版本号；用户没指定版本时，用 GitHub 最新发布版本的下一个 `MAJOR.MINOR.PATCH`。不要为发版手改 `Directory.Build.props` 的版本号。
-2. 预检：`dotnet build StockLab.sln` 通过、SelfTest 全部通过（当前期望 167 个用例；合法新增测试后同步更新期望）、Android 能编译；不要把未验证的版本发出去。
+2. 预检：`dotnet build StockLab.sln` 通过、SelfTest 全部通过（当前期望 178 个用例；合法新增测试后同步更新期望）、Android 能编译；不要把未验证的版本发出去。
 3. 触发方式只有手动 dispatch：在 GitHub Actions → **Release PC and Android** → **Run workflow**，填 `version`（x.y.z，不带 v）并把 `confirm_publish` 选为 **`PUBLISH`**；或者由维护者 / 当次获授权 agent 调用带同样两个输入的 `workflow_dispatch` API。**push tag 不会再触发发布**，不要创建 / 推送真实版本 tag 来“发布”。
 4. 等待并核验：workflow 成功创建非 draft / 非 prerelease 的 Latest Release；五个资产齐全（PC zip + sha256、Android APK + sha256、`latest.json`）；`latest.json.version` 与新版本一致，两个平台下载文件的 SHA-256 与清单 / `.sha256` 一致；APK `versionName` 等于版本、`versionCode = major*1000000 + minor*1000 + patch`，签名 keystore 与既有版本一致。
 5. 向用户报告 Release 链接、版本、两端资产和验证结果。**发完当前这一个版本就停止**，绝不顺手递增 tag 再发一版；另一个版本必须等用户新的明确发布指令。
@@ -55,7 +55,7 @@
 - **必须用 `D:\dotnet10\dotnet.exe`**。`global.json` 固定 `10.0.405`，Program Files 的 `dotnet` 没有 net10 SDK。
   已安装：SDK 10.0.405 在 `D:\dotnet10`；android/wasm-tools workload 也在那里；Android SDK 在 `D:\Android\Sdk`。
 - 构建：`D:\dotnet10\dotnet.exe build D:\VS\Avalonia\StockLab\StockLab.sln -v q --nologo`
-- 测试：`D:\dotnet10\dotnet.exe run --project D:\VS\Avalonia\StockLab\tools\StockLab.SelfTest\StockLab.SelfTest.csproj -c Debug` → 期望 `合计 167 个用例，通过 167，失败 0`
+- 测试：`D:\dotnet10\dotnet.exe run --project D:\VS\Avalonia\StockLab\tools\StockLab.SelfTest\StockLab.SelfTest.csproj -c Debug` → 期望 `合计 178 个用例，通过 178，失败 0`
 - 截图（无头渲染）：`D:\dotnet10\dotnet.exe run --project tools\StockLab.Snapshot\StockLab.Snapshot.csproj -c Debug -- <png> <宽> <高> online live page=portfolio|backtest|ladder|settings settings=<临时配置目录>`
   - **Snapshot 在 `window.Show()` 后必须 `window.SetContent(new MainView { DataContext = viewModel })`**，否则只截到启动占位。
   - `page=ladder` 在 SetContent 之后切换（见 Program.cs）。

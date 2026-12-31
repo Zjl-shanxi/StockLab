@@ -118,7 +118,7 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
 
     public UpdatePlatformKind Platform => UpdatePlatformKind.AndroidApk;
 
-    public string CardHint => "从 GitHub Releases 检查新版本。下载 APK 并校验 SHA-256 后打开系统安装器；按提示确认安装，配置与持仓保留。";
+    public string CardHint => "从 GitHub Releases 检查新版本。APK 下载支持断点续传与多线程加速，校验 SHA-256 后打开系统安装器；按提示确认安装，配置与持仓保留。";
 
     public string CardFootnote => "Android 需要您在系统安装器中确认安装（不能静默覆盖）。直连 GitHub 失败时会自动尝试公开下载镜像，并在安装前校验 APK 的包名、签名与版本号；也可开启系统代理 / VPN 后重试，或点「打开发布页」手动下载 android.apk。";
 
@@ -167,13 +167,27 @@ internal sealed class AndroidAppUpdater : IAppUpdateService
         {
             Directory.CreateDirectory(_updateDirectory);
 
-            // 清理上次遗留的 APK（当前目标除外）；失败不影响下载。
-            foreach (var oldApk in Directory.EnumerateFiles(_updateDirectory, "*.apk"))
+            // 清理旧版本的 APK 与残留分片（当前目标及它自己的 .part* 保留，用于断点续传）；失败不影响下载。
+            var destinationFull = Path.GetFullPath(destination);
+            var destinationPrefix = destinationFull + ".";
+            foreach (var old in Directory.EnumerateFiles(_updateDirectory))
             {
-                if (!string.Equals(Path.GetFullPath(oldApk), Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
+                var oldFull = Path.GetFullPath(old);
+                if (string.Equals(oldFull, destinationFull, StringComparison.OrdinalIgnoreCase) ||
+                    oldFull.StartsWith(destinationPrefix, StringComparison.OrdinalIgnoreCase))
                 {
-                    try { File.Delete(oldApk); } catch { /* 暂被系统安装器使用则跳过 */ }
+                    continue;
                 }
+
+                var oldName = Path.GetFileName(oldFull);
+                if (!oldName.EndsWith(".apk", StringComparison.OrdinalIgnoreCase) &&
+                    !oldName.Contains(".apk.part", StringComparison.OrdinalIgnoreCase) &&
+                    !oldName.EndsWith(".parts.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                try { File.Delete(oldFull); } catch { /* 暂被系统安装器使用则跳过 */ }
             }
 
             // 清单可能来自官方或某个镜像；下载失败时依次尝试 active → 其它镜像 / 官方，

@@ -161,6 +161,7 @@ public partial class MainView : UserControl
         }
 
         if (e.PropertyName is nameof(MainViewModel.IsSettingsPage)
+            or nameof(MainViewModel.IsSectorPage)
             or nameof(MainViewModel.IsMobileLadder)
             or nameof(MainViewModel.IsDesktopLadder)
             or nameof(MainViewModel.IsMobilePortfolio)
@@ -185,6 +186,11 @@ public partial class MainView : UserControl
         if (vm.IsSettingsPage && SettingsPageHost.Children.Count == 0)
         {
             SettingsPageHost.Children.Add(new SettingsView { DataContext = vm.Settings });
+        }
+
+        if (vm.IsSectorPage && SectorAnalysisHost.Children.Count == 0)
+        {
+            SectorAnalysisHost.Children.Add(new SectorAnalysisView { DataContext = vm.Sector });
         }
 
         if (vm.IsMobileLadder && MobileLadderHost.Children.Count == 0)

@@ -1,0 +1,231 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:StockLab.UI.ViewModels"
+             xmlns:controls="using:StockLab.UI.Controls"
+             x:Class="StockLab.UI.Views.SectorAnalysisView"
+             x:DataType="vm:SectorAnalysisViewModel">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="16,12,16,26" Spacing="12">
+            <!--  顶部说明 / 刷新  -->
+            <Border Classes="Card">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <StackPanel Spacing="2">
+                            <TextBlock Classes="CardTitle" Text="板块强度分析" />
+                            <TextBlock Classes="FieldHint" Text="最近 3 个月趋势 · 涨跌行情 · 领涨龙头 · 多维度强度评分" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Classes="Ghost" Command="{Binding RefreshCommand}" Content="刷新分析" VerticalAlignment="Top" />
+                    </Grid>
+                    <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
+                    <TextBlock Classes="FieldHint" Text="{Binding StatusText}" TextWrapping="Wrap" />
+                    <TextBlock Classes="FieldHint" Text="{Binding UpdatedText}" TextWrapping="Wrap" />
+                    <TextBlock Classes="FieldHint" Text="{Binding BenchmarkText}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!--  四张观察卡片：主线 / 领涨 / 反转 / 退潮  -->
+            <ItemsControl ItemsSource="{Binding Highlights}" IsVisible="{Binding HasHighlights}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SectorHighlightVm">
+                        <Border Width="226" Margin="0,0,10,9" Padding="12,10" Background="{DynamicResource BrushPanelSoft}" CornerRadius="10">
+                            <StackPanel Spacing="4">
+                                <TextBlock FontSize="10.5" Foreground="{DynamicResource BrushTextMuted}" Text="{Binding Label}" />
+                                <TextBlock FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource BrushText}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock FontSize="11" Foreground="{Binding Brush}" Text="{Binding Detail}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!--  模式 / 排序 / 搜索  -->
+            <Border Classes="Card">
+                <StackPanel Spacing="8">
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="4">
+                        <Button Classes="Chip" Classes.active="{Binding IsFocusMode}" Command="{Binding SetModeCommand}" CommandParameter="focus" Content="重点分析" />
+                        <Button Classes="Chip" Classes.active="{Binding IsAllMode}" Command="{Binding SetModeCommand}" CommandParameter="all" Content="全部速览" />
+                        <Border Width="1" Height="18" Background="{DynamicResource BrushBorderSoft}" Margin="4,0" />
+                        <Button Classes="Chip" Classes.active="{Binding IsSortScore}" Command="{Binding SetSortCommand}" CommandParameter="score" Content="综合强度" />
+                        <Button Classes="Chip" Classes.active="{Binding IsSort1M}" Command="{Binding SetSortCommand}" CommandParameter="m1" Content="近1月" />
+                        <Button Classes="Chip" Classes.active="{Binding IsSort3M}" Command="{Binding SetSortCommand}" CommandParameter="m3" Content="近3月" />
+                        <Button Classes="Chip" Classes.active="{Binding IsSortDay}" Command="{Binding SetSortCommand}" CommandParameter="day" Content="今日涨幅" />
+                        <Button Classes="Chip" Classes.active="{Binding IsSortFund}" Command="{Binding SetSortCommand}" CommandParameter="fund" Content="主力净流入" />
+                    </WrapPanel>
+                    <TextBox Text="{Binding SearchText, Mode=TwoWay}" Watermark="搜索板块名称或代码，例如 量子安全 / 创新药 / CPO / PCB" />
+                    <TextBlock Classes="FieldHint" Text="{Binding ListHintText}" TextWrapping="Wrap" />
+                    <TextBlock Classes="FieldHint" IsVisible="{Binding IsListEmpty}" Text="没有匹配的板块。可切换到「全部速览」或清空搜索词。" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Grid x:Name="SectorSplit" ColumnDefinitions="*,18,430" RowDefinitions="Auto,Auto">
+                <!--  板块列表  -->
+                <StackPanel x:Name="SectorListPanel" Grid.Row="0" Grid.Column="0" Spacing="0">
+                    <ItemsControl ItemsSource="{Binding VisibleBoards}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SectorBoardRowVm">
+                                <Button Padding="0"
+                                        Margin="0,0,0,8"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Click="OnBoardClick"
+                                        Tag="{Binding}">
+                                    <Border Padding="12,10" CornerRadius="11" Background="{DynamicResource BrushPanelSoft}" BorderBrush="{DynamicResource BrushBorderSoft}" BorderThickness="1">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                            <StackPanel Spacing="5">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <TextBlock FontSize="14.5" FontWeight="SemiBold" Foreground="{Binding TitleBrush}" Text="{Binding Name}" />
+                                                    <Border Background="{DynamicResource BrushPanel}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                                                        <TextBlock FontSize="9.5" Foreground="{Binding MutedBrush}" Text="{Binding TypeLabel}" />
+                                                    </Border>
+                                                    <Border Background="{DynamicResource BrushPanel}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                                                        <TextBlock FontSize="9.5" Foreground="{Binding StageBrush}" Text="{Binding StageText}" />
+                                                    </Border>
+                                                    <Border IsVisible="{Binding IsSelected}" Background="{DynamicResource BrushAccentSoft}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                                                        <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushAccent}" Text="已选" />
+                                                    </Border>
+                                                </StackPanel>
+                                                <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="3">
+                                                    <StackPanel Orientation="Horizontal" Spacing="3">
+                                                        <TextBlock FontSize="10.5" Foreground="{Binding MutedBrush}" Text="3月" />
+                                                        <TextBlock FontSize="11" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold" Foreground="{Binding Return3MBrush}" Text="{Binding Return3MText}" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="3">
+                                                        <TextBlock FontSize="10.5" Foreground="{Binding MutedBrush}" Text="1月" />
+                                                        <TextBlock FontSize="11" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold" Foreground="{Binding Return1MBrush}" Text="{Binding Return1MText}" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="3">
+                                                        <TextBlock FontSize="10.5" Foreground="{Binding MutedBrush}" Text="5日" />
+                                                        <TextBlock FontSize="11" FontFamily="{DynamicResource FontNumber}" FontWeight="SemiBold" Foreground="{Binding Return5DBrush}" Text="{Binding Return5DText}" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="3">
+                                                        <TextBlock FontSize="10.5" Foreground="{Binding MutedBrush}" Text="主力" />
+                                                        <TextBlock FontSize="11" FontFamily="{DynamicResource FontNumber}" Foreground="{Binding InflowBrush}" Text="{Binding InflowText}" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="3">
+                                                        <TextBlock FontSize="10.5" Foreground="{Binding MutedBrush}" Text="换手" />
+                                                        <TextBlock FontSize="11" FontFamily="{DynamicResource FontNumber}" Foreground="{Binding SecondaryBrush}" Text="{Binding TurnoverText}" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="3">
+                                                        <TextBlock FontSize="10.5" Foreground="{Binding MutedBrush}" Text="广度" />
+                                                        <TextBlock FontSize="11" Foreground="{Binding SecondaryBrush}" Text="{Binding BreadthText}" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="3">
+                                                        <TextBlock FontSize="10.5" Foreground="{Binding MutedBrush}" Text="龙头" />
+                                                        <TextBlock FontSize="11" Foreground="{Binding LeaderBrush}" Text="{Binding LeaderText}" TextTrimming="CharacterEllipsis" MaxWidth="150" />
+                                                    </StackPanel>
+                                                </WrapPanel>
+                                                <TextBlock FontSize="10.5" Foreground="{Binding MutedBrush}" Text="{Binding SummaryText}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <TextBlock FontSize="21" FontWeight="Bold" FontFamily="{DynamicResource FontNumber}" Foreground="{Binding TitleBrush}" Text="{Binding ScoreText}" HorizontalAlignment="Right" />
+                                                <TextBlock FontSize="9" Foreground="{Binding MutedBrush}" Text="{Binding ScoreCaption}" HorizontalAlignment="Right" />
+                                                <controls:SectorSparklineView Width="74" Height="28" Values="{Binding Sparkline}" LineBrush="{Binding SparklineBrush}" IsVisible="{Binding HasTrend}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <!--  右侧详情  -->
+                <Border x:Name="DetailPanel" Grid.Row="0" Grid.Column="2" Classes="Card" VerticalAlignment="Top">
+                    <StackPanel Spacing="10">
+                        <StackPanel IsVisible="{Binding IsDetailBusy}" Spacing="6">
+                            <TextBlock Classes="CardTitle" Text="板块详情" />
+                            <ProgressBar Height="3" IsIndeterminate="True" />
+                            <TextBlock Classes="FieldHint" Text="{Binding DetailHint}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel IsVisible="{Binding ShowDetailPlaceholder}" Spacing="6">
+                            <TextBlock Classes="CardTitle" Text="板块详情" />
+                            <TextBlock Classes="FieldHint" Text="{Binding DetailHint}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel IsVisible="{Binding HasDetail}" Spacing="10">
+                            <StackPanel Spacing="4">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushText}" Text="{Binding DetailName}" />
+                                    <TextBlock FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextMuted}" Text="{Binding DetailCode}" />
+                                    <Border Background="{DynamicResource BrushPanelSoft}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="{Binding DetailType}" />
+                                    </Border>
+                                    <Border Background="{DynamicResource BrushPanelSoft}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="9.5" Foreground="{Binding DetailStageBrush}" Text="{Binding DetailStage}" />
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock FontSize="30" FontWeight="Bold" FontFamily="{DynamicResource FontNumber}" Foreground="{DynamicResource BrushText}" Text="{Binding DetailScoreText}" />
+                                    <StackPanel VerticalAlignment="Bottom" Spacing="0">
+                                        <TextBlock FontSize="10" Foreground="{DynamicResource BrushTextMuted}" Text="综合强度" />
+                                        <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="{Binding DetailScoreHint}" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock FontSize="10.5" Foreground="{DynamicResource BrushTextMuted}" Text="{Binding DetailSummary}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Border Background="{DynamicResource BrushPanelSoft}" CornerRadius="10" Padding="6,4">
+                                <StackPanel Spacing="2">
+                                    <controls:SectorSparklineView Height="150" StrokeThickness="2" Values="{Binding DetailSparkline}" LineBrush="{Binding DetailSparklineBrush}" />
+                                    <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="{Binding DetailTokenText}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                            <ItemsControl ItemsSource="{Binding DetailStats}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="3" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SectorStatVm">
+                                        <Border Margin="0,0,6,6" Padding="8,7" Background="{DynamicResource BrushPanelSoft}" CornerRadius="8">
+                                            <StackPanel Spacing="2">
+                                                <TextBlock FontSize="9.5" Foreground="{DynamicResource BrushTextMuted}" Text="{Binding Label}" TextWrapping="Wrap" />
+                                                <TextBlock FontSize="12.5" FontWeight="SemiBold" Foreground="{Binding ValueBrush}" Text="{Binding Value}" TextWrapping="Wrap" />
+                                                <TextBlock FontSize="9" Foreground="{DynamicResource BrushTextMuted}" Text="{Binding Hint}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushText}" Text="强度拆解" />
+                            <ItemsControl ItemsSource="{Binding DetailScores}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SectorScoreVm">
+                                        <Grid ColumnDefinitions="118,*,44" ColumnSpacing="8" Margin="0,0,0,5">
+                                            <TextBlock FontSize="10.5" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" Text="{Binding Label}" />
+                                            <ProgressBar Grid.Column="1" Height="6" Minimum="0" Maximum="100" Value="{Binding BarValue}" Foreground="{Binding Brush}" Background="{DynamicResource BrushBorderSoft}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" HorizontalAlignment="Right" FontSize="11" FontFamily="{DynamicResource FontNumber}" Foreground="{Binding Brush}" Text="{Binding ValueText}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushText}" Text="领涨龙头（按近 3 个月涨幅排序）" />
+                            <ItemsControl ItemsSource="{Binding DetailLeaders}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SectorLeaderRowVm">
+                                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,5">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <TextBlock FontSize="11.5" Foreground="{DynamicResource BrushText}" Text="{Binding Name}" />
+                                                <TextBlock FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextMuted}" Text="{Binding Code}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" FontSize="11.5" FontFamily="{DynamicResource FontNumber}" Foreground="{Binding Return60Brush}" Text="{Binding Return60Text}" />
+                                            <TextBlock Grid.Column="2" FontSize="11.5" FontFamily="{DynamicResource FontNumber}" Foreground="{Binding ChangeBrush}" Text="{Binding ChangeText}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Classes="FieldHint" IsVisible="{Binding HasNoLeaders}" Text="暂无成分股 / 龙头数据（接口可能限流，稍后刷新重试）。" TextWrapping="Wrap" />
+                            <TextBlock Classes="FieldHint" Text="强度口径：动量 30% + 趋势 20% + 相对沪深300 15% + 资金 15% + 广度 10% + 活跃度 10% − 回撤/波动风险扣分（0-12）。板块历史走势为东方财富板块指数日线，仅供研究参考，不构成投资建议。" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -414,11 +415,183 @@ public class UpdateTests
         });
     }
 
+
+    [Fact]
+    public async Task AndroidAsset_ResumeFromExistingPart_ShouldContinueWithRangeRequest()
+    {
+        using var temp = new TempDirectory();
+        var apk = CreatePayload(220_000);
+        var hash = Convert.ToHexString(SHA256.HashData(apk)).ToLowerInvariant();
+        const string apkUrl = "https://updates.test/download/v1.0.1/StockLab-1.0.1-android.apk";
+        var handler = new RangeAssetHandler(apk, apkUrl);
+        using var updater = CreateAndroidUpdater(temp, handler);
+        var destination = Path.Combine(temp.FullPath, "cache", "updates", "StockLab-1.0.1-android.apk");
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+
+        // 模拟上次下载到一半被杀：保留 .part0 与状态文件。
+        var half = apk.Length / 2;
+        await File.WriteAllBytesAsync(destination + ".part0", apk[..half]);
+        await File.WriteAllTextAsync(destination + ".parts.json",
+            JsonSerializer.Serialize(new { sha256 = hash, totalSize = apk.Length, chunkCount = 1 }));
+
+        var update = CreateAndroidUpdateInfo("1.0.1", apkUrl, apk.Length, hash);
+        var prepared = await updater.DownloadUpdateFileAsync(update, destination);
+
+        Assert.True(prepared.Success, prepared.Message);
+        Assert.Equal(apk, await File.ReadAllBytesAsync(destination));
+        Assert.Contains(handler.Ranges, r => r.From == half);
+        Assert.False(File.Exists(destination + ".part0"));
+        Assert.False(File.Exists(destination + ".parts.json"));
+    }
+
+    [Fact]
+    public async Task AndroidAsset_WhenConnectionDropsMidDownload_ShouldResumeAndVerify()
+    {
+        using var temp = new TempDirectory();
+        var apk = CreatePayload(190_000);
+        var hash = Convert.ToHexString(SHA256.HashData(apk)).ToLowerInvariant();
+        const string apkUrl = "https://updates.test/download/v1.0.1/StockLab-1.0.1-android.apk";
+        var handler = new RangeAssetHandler(apk, apkUrl) { TruncateOnce = true };
+        using var updater = CreateAndroidUpdater(temp, handler);
+        var destination = Path.Combine(temp.FullPath, "cache", "updates", "StockLab-1.0.1-android.apk");
+
+        var update = CreateAndroidUpdateInfo("1.0.1", apkUrl, apk.Length, hash);
+        var prepared = await updater.DownloadUpdateFileAsync(update, destination);
+
+        Assert.True(prepared.Success, prepared.Message);
+        Assert.Equal(apk, await File.ReadAllBytesAsync(destination));
+        Assert.True(handler.Ranges.Any(r => r.From > 0), "断线后应从已写入位置用 Range 续传，而不是从 0 重新下载");
+    }
+
+    [Fact]
+    public async Task AndroidAsset_LargeFile_ShouldDownloadInParallelChunks()
+    {
+        using var temp = new TempDirectory();
+        var apk = CreatePayload(4_500_000);
+        var hash = Convert.ToHexString(SHA256.HashData(apk)).ToLowerInvariant();
+        const string apkUrl = "https://updates.test/download/v1.0.1/StockLab-1.0.1-android.apk";
+        var handler = new RangeAssetHandler(apk, apkUrl);
+        using var updater = CreateAndroidUpdater(temp, handler);
+        var destination = Path.Combine(temp.FullPath, "cache", "updates", "StockLab-1.0.1-android.apk");
+
+        var update = CreateAndroidUpdateInfo("1.0.1", apkUrl, apk.Length, hash);
+        var progress = new CollectingProgress();
+        var prepared = await updater.DownloadUpdateFileAsync(update, destination, progress);
+
+        Assert.True(prepared.Success, prepared.Message);
+        Assert.Equal(hash, Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(destination))).ToLowerInvariant());
+        Assert.Contains(handler.Ranges, r => r.From is > 0);
+        Assert.Contains(progress.Items, p => p.Stage == UpdateProgressStage.Verifying);
+        Assert.Equal(UpdateProgressStage.Ready, progress.Items[^1].Stage);
+    }
+
+    private static byte[] CreatePayload(int length)
+    {
+        var data = new byte[length];
+        for (var i = 0; i < data.Length; i++) data[i] = (byte)((i * 131 + 17) % 251);
+        return data;
+    }
+
+    private static GitHubReleasesUpdater CreateAndroidUpdater(TempDirectory temp, HttpMessageHandler handler)
+    {
+        var install = Path.Combine(temp.FullPath, "android-cache");
+        Directory.CreateDirectory(install);
+        return new GitHubReleasesUpdater(
+            new UpdateVersion(1, 0, 0),
+            install,
+            Path.Combine(install, "work"),
+            "StockLab-Android.apk",
+            manifestUri: new Uri(ManifestUrl),
+            httpClient: new HttpClient(handler),
+            assetKey: "android");
+    }
+
+    private static UpdateInfo CreateAndroidUpdateInfo(string version, string assetUrl, long size, string hash)
+    {
+        var tag = "v" + version;
+        var asset = new ReleaseAsset
+        {
+            File = Path.GetFileName(new Uri(assetUrl).LocalPath),
+            Size = size,
+            Sha256 = hash,
+            Url = assetUrl,
+        };
+        var manifest = new ReleaseManifest
+        {
+            Version = version,
+            Tag = tag,
+            ReleaseUrl = "https://updates.test/releases/" + tag,
+            Assets = new Dictionary<string, ReleaseAsset>(StringComparer.OrdinalIgnoreCase) { ["android"] = asset },
+        };
+        if (!UpdateVersion.TryParse(version, out var parsed))
+        {
+            throw new InvalidOperationException("bad test version");
+        }
+
+        return new UpdateInfo(manifest, asset, assetUrl, parsed);
+    }
+
     private sealed class CollectingProgress : IProgress<UpdateProgress>
     {
         public List<UpdateProgress> Items { get; } = new();
 
         public void Report(UpdateProgress value) => Items.Add(value);
+    }
+
+
+    /// <summary>支持 HTTP Range 的假下载源；可模拟一次连接中途断开。</summary>
+    private sealed class RangeAssetHandler : HttpMessageHandler
+    {
+        private readonly byte[] _payload;
+        private readonly string _assetUrl;
+        private bool _truncated;
+
+        public RangeAssetHandler(byte[] payload, string assetUrl)
+        {
+            _payload = payload;
+            _assetUrl = assetUrl;
+        }
+
+        public bool TruncateOnce { get; init; }
+
+        public List<(long? From, long? To)> Ranges { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!string.Equals(request.RequestUri!.AbsoluteUri, _assetUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            }
+
+            var range = request.Headers.Range?.Ranges.FirstOrDefault();
+            if (range is null)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(_payload),
+                });
+            }
+
+            var from = range.From ?? 0;
+            var to = Math.Min(range.To ?? _payload.Length - 1, _payload.Length - 1);
+            Ranges.Add((from, to));
+            if (from < 0 || from > to)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable));
+            }
+
+            var count = (int)(to - from + 1);
+            if (TruncateOnce && !_truncated && from == 0 && count > 1)
+            {
+                count = Math.Max(1, count / 2);
+                _truncated = true;
+            }
+
+            var content = new ByteArrayContent(_payload.AsSpan((int)from, count).ToArray());
+            content.Headers.ContentRange = new ContentRangeHeaderValue(from, to, _payload.Length);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = content });
+        }
     }
 
     private sealed class FakeHandler : HttpMessageHandler
